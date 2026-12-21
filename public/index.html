@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Importador Discador Sonax</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #f4f6f8; color: #1f2937; margin: 0; padding: 24px; }
+    .container { max-width: 960px; margin: 0 auto; display: grid; gap: 20px; }
+    .card { background: #fff; border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    h2 { margin: 0 0 12px; font-size: 16px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    input[type="text"], input[type="file"] {
+      width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; margin-bottom: 14px;
+    }
+    button {
+      background: #10b981; color: #fff; border: none; padding: 11px 18px;
+      border-radius: 6px; font-weight: 600; cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .aviso {
+      background: #fef3c7; color: #92400e; padding: 10px 12px; border-radius: 6px;
+      font-size: 13px; margin-top: 12px; display: none;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .enviado { background: #d1fae5; color: #065f46; }
+    .simulado { background: #e0e7ff; color: #3730a3; }
+    .erro, .ignorado { background: #fee2e2; color: #991b1b; }
+    pre { background: #f9fafb; padding: 8px; border-radius: 6px; font-size: 12px; overflow-x: auto; margin: 4px 0 0; }
+    .evento { border-left: 3px solid #10b981; padding: 8px 12px; margin-bottom: 10px; background: #f9fafb; border-radius: 0 6px 6px 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Importador Discador Sonax</h1>
+      <p style="margin:0; font-size:14px; color:#6b7280;">
+        Envie uma planilha <strong>.xlsx</strong> ou <strong>.csv</strong> com colunas <code>Nome</code> e <code>Telefone</code>.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>1. Importar Contatos</h2>
+      <form id="formImportar">
+        <label for="id_campanha">ID da Campanha (opcional se já configurado no Render)</label>
+        <input type="text" id="id_campanha" placeholder="Ex: 1234" />
+
+        <label for="planilha">Planilha (.xlsx ou .csv)</label>
+        <input type="file" id="planilha" accept=".xlsx,.xls,.csv" required />
+
+        <button type="submit" id="btnEnviar">Enviar para o Discador</button>
+      </form>
+
+      <div id="avisoSimulacao" class="aviso">
+        Modo simulação ativo: as credenciais do Sonax ainda não foram preenchidas nas variáveis de ambiente do Render.
+      </div>
+
+      <table id="tabelaResultados" style="display:none;">
+        <thead>
+          <tr>
+            <th>Nome</th>
+            <th>Telefone</th>
+            <th>Status</th>
+            <th>Detalhe</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>2. Atendimentos em Tempo Real (Webhook)</h2>
+      <p style="margin:0 0 12px; font-size:13px; color:#6b7280;">
+        Configure na Fila 715881 do Sonax a URL:
+        <code id="urlWebhook"></code>
+      </p>
+      <div id="listaEventos">
+        <p style="font-size:13px; color:#9ca3af;">Aguardando chamadas...</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('urlWebhook').textContent = window.location.origin + '/webhook/sonax';
+
+    const form = document.getElementById('formImportar');
+    const btn = document.getElementById('btnEnviar');
+    const tabela = document.getElementById('tabelaResultados');
+    const tbody = tabela.querySelector('tbody');
+    const aviso = document.getElementById('avisoSimulacao');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const arquivo = document.getElementById('planilha').files[0];
+      if (!arquivo) return;
+
+      const formData = new FormData();
+      formData.append('planilha', arquivo);
+      formData.append('id_campanha', document.getElementById('id_campanha').value.trim());
+
+      btn.disabled = true;
+      btn.textContent = 'Processando...';
+      tbody.innerHTML = '';
+
+      try {
+        const res = await fetch('/api/importar', { method: 'POST', body: formData });
+        const data = await res.json();
+
+        if (!res.ok) {
+          alert(data.erro || 'Erro ao importar.');
+          return;
+        }
+
+        aviso.style.display = data.modoSimulacao ? 'block' : 'none';
+        tabela.style.display = 'table';
+
+        for (const item of data.resultados) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${item.nome}</td>
+            <td>${item.telefone}</td>
+            <td><span class="badge ${item.status}">${item.status}</span></td>
+            <td>${item.detalhe}</td>
+          `;
+          tbody.appendChild(tr);
+        }
+      } catch (err) {
+        alert('Falha de conexão com o servidor.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Enviar para o Discador';
+      }
+    });
+
+    // Renderiza eventos do Webhook
+    const listaEventos = document.getElementById('listaEventos');
+    function adicionarEvento(ev, noTopo = true) {
+      if (listaEventos.querySelector('p')) listaEventos.innerHTML = '';
+      const div = document.createElement('div');
+      div.className = 'evento';
+      div.innerHTML = `
+        <strong style="font-size:12px;">${ev.recebidoEm}</strong>
+        <pre>${JSON.stringify(ev.dados, null, 2)}</pre>
+      `;
+      if (noTopo) listaEventos.prepend(div);
+      else listaEventos.appendChild(div);
+    }
+
+    fetch('/api/atendimentos')
+      .then((r) => r.json())
+      .then((lista) => lista.forEach((ev) => adicionarEvento(ev, false)));
+
+    const sse = new EventSource('/api/eventos');
+    sse.onmessage = (e) => adicionarEvento(JSON.parse(e.data), true);
+  </script>
+</body>
+</html>
