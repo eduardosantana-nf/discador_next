@@ -69,7 +69,6 @@ function definirAudioWebphone(mutado) {
 }
 
 async function analisarComIA() {
-  definirAudioWebphone(false);
   if (!iaAtiva || !tabAudioStream || analisandoAtendimento) {
     marcarAtendido(true);
     return;
@@ -80,12 +79,19 @@ async function analisarComIA() {
 
   analisandoAtendimento = true;
   cancelarTimer();
+  definirAudioWebphone(false); // Libera o áudio para a IA ouvir a operadora
   contato.status = 'analisando';
-  contato.detalhe = 'Ouvindo 3,5s com IA...';
+  contato.detalhe = 'Aguardando áudio para análise IA...';
   setLog(`Analisando áudio de ${contato.nome} com IA...`);
   renderizar();
 
   try {
+    // Aguarda 1s após conectar para pegar a frase da operadora desde o começo
+    await new Promise((r) => setTimeout(r, 1000));
+
+    contato.detalhe = 'Ouvindo 4,5s com IA...';
+    renderizar();
+
     const chunks = [];
     const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
       ? 'audio/webm;codecs=opus'
@@ -100,7 +106,7 @@ async function analisarComIA() {
       recorder.start();
       setTimeout(() => {
         if (recorder.state !== 'inactive') recorder.stop();
-      }, 3500);
+      }, 4500);
     });
 
     const formData = new FormData();
@@ -108,6 +114,8 @@ async function analisarComIA() {
 
     const res = await fetch('/api/analisar-atendimento', { method: 'POST', body: formData });
     const data = await res.json();
+
+    console.log('[Resultado IA na tela]:', data);
 
     if (data.resultado === 'CAIXA_POSTAL') {
       contato.status = 'nao_atendeu';
@@ -121,6 +129,10 @@ async function analisarComIA() {
       setTimeout(() => discarProximo(), 800);
     } else {
       marcarAtendido(true);
+      if (data.motivo) {
+        contato.detalhe = `Atendido (IA fallback: ${data.motivo})`;
+        renderizar();
+      }
     }
   } catch (err) {
     console.error('Erro ao analisar áudio com IA:', err);
