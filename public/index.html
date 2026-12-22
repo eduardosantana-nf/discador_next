@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Discador Sequencial - Sonax</title>
+  <title>Discador Sequencial - Sonax Webphone</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #f4f6f8; color: #1f2937; margin: 0; padding: 24px; }
@@ -29,10 +29,6 @@
       margin-top: 12px; padding: 10px 12px; border-radius: 6px;
       background: #f3f4f6; font-size: 14px; font-weight: 500;
     }
-    .aviso {
-      background: #fef3c7; color: #92400e; padding: 10px 12px; border-radius: 6px;
-      font-size: 13px; margin-top: 10px; display: none;
-    }
     table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
     tr.ativo { background: #eff6ff; font-weight: 600; }
@@ -42,18 +38,16 @@
     .atendido { background: #d1fae5; color: #065f46; }
     .nao_atendeu, .pulado { background: #fef3c7; color: #92400e; }
     .erro, .ignorado { background: #fee2e2; color: #991b1b; }
+    .dica { margin: 8px 0 0; font-size: 12px; color: #6b7280; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="card">
-      <h1>Discador Sequencial — Sonax</h1>
+      <h1>Discador Sequencial — Sonax Webphone</h1>
       <p style="margin:0; font-size:14px; color:#6b7280;">
-        Liga um por vez no seu MicroSIP. Se não atender no tempo configurado, pula para o próximo. Quando atender, pausa a fila.
+        Discagem direta pelo navegador (sem MicroSIP e sem tocar o ramal antes).
       </p>
-      <div id="avisoSimulacao" class="aviso">
-        Modo simulação ativo: preencha <code>SONAX_ID_CLIENTE</code> e <code>SONAX_TOKEN</code> no Render para discar de verdade.
-      </div>
     </div>
 
     <div class="card">
@@ -68,12 +62,14 @@
       <h2>2. Controle da Fila</h2>
       <div class="grid-2">
         <div>
-          <label for="ramal">Seu Ramal no MicroSIP</label>
-          <input type="text" id="ramal" value="101" placeholder="Ex: 101" />
-        </div>
-        <div>
           <label for="tempo">Segundos de espera antes de pular</label>
           <input type="number" id="tempo" value="25" min="5" max="120" />
+        </div>
+        <div>
+          <label>Atalhos rápidos</label>
+          <div style="font-size:13px; color:#4b5563; padding-top:8px;">
+            <strong>Espaço</strong>: Próximo &nbsp;|&nbsp; <strong>Enter</strong>: Atendeu &nbsp;|&nbsp; <strong>P</strong>: Pausar
+          </div>
         </div>
       </div>
 
@@ -85,8 +81,8 @@
       </div>
 
       <div class="status-bar" id="statusLog">Aguardando planilha...</div>
-      <p style="margin:8px 0 0; font-size:12px; color:#6b7280;">
-        Webhook (opcional na fila 715881 do Sonax): <code id="urlWebhook"></code>
+      <p class="dica">
+        Antes de iniciar, clique no ícone azul do Sonax no canto inferior direito e confirme que o seu ramal <strong>134</strong> está online.
       </p>
     </div>
 
@@ -110,13 +106,28 @@
   </div>
 
   <script>
-    document.getElementById('urlWebhook').textContent = window.location.origin + '/webhook/sonax';
+    let contatos = [];
+    let indiceAtual = -1;
+    let rodando = false;
+    let timerProximo = null;
 
-    function renderizar(data) {
-      const { estado, contatos } = data;
-      document.getElementById('statusLog').textContent = estado.ultimoLog;
-      document.getElementById('avisoSimulacao').style.display = estado.modoSimulacao ? 'block' : 'none';
+    // Pede permissão do microfone logo ao abrir
+    navigator.mediaDevices.getUserMedia({ audio: true })
+      .then(() => console.log('Microfone autorizado para o Webphone Sonax'))
+      .catch((err) => console.error('Erro ao liberar microfone:', err));
 
+    function setLog(msg) {
+      document.getElementById('statusLog').textContent = msg;
+    }
+
+    function cancelarTimer() {
+      if (timerProximo) {
+        clearTimeout(timerProximo);
+        timerProximo = null;
+      }
+    }
+
+    function renderizar() {
       const tbody = document.getElementById('tbodyContatos');
       if (!contatos.length) {
         tbody.innerHTML = '<tr><td colspan="5" style="color:#9ca3af;">Nenhum contato carregado.</td></tr>';
@@ -126,7 +137,7 @@
       tbody.innerHTML = '';
       contatos.forEach((c, idx) => {
         const tr = document.createElement('tr');
-        if (idx === estado.indiceAtual) tr.className = 'ativo';
+        if (idx === indiceAtual) tr.className = 'ativo';
         tr.innerHTML = `
           <td>${c.id}</td>
           <td>${c.nome}</td>
@@ -136,6 +147,83 @@
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    function discarPeloWebphone(numero) {
+      const limpo = String(numero).replace(/\D/g, '');
+      window.dispatchEvent(new CustomEvent('sonax:makeCall', {
+        detail: { numero: limpo }
+      }));
+    }
+
+    function discarProximo() {
+      cancelarTimer();
+      const proxIdx = contatos.findIndex((c, idx) => idx > indiceAtual && c.status === 'pendente');
+
+      if (proxIdx === -1) {
+        rodando = false;
+        setLog('Fila finalizada! Todos os contatos foram processados.');
+        renderizar();
+        return;
+      }
+
+      indiceAtual = proxIdx;
+      const contato = contatos[indiceAtual];
+      contato.status = 'discando';
+      contato.detalhe = 'Discando pelo Webphone...';
+      setLog(`Discando para ${contato.nome} (${contato.telefone})...`);
+      renderizar();
+
+      // Dispara direto no widget do Sonax no navegador
+      discarPeloWebphone(contato.telefone);
+
+      const tempoSeg = Number(document.getElementById('tempo').value) || 25;
+      timerProximo = setTimeout(() => {
+        if (rodando && contato.status === 'discando') {
+          contato.status = 'nao_atendeu';
+          contato.detalhe = `Sem resposta em ${tempoSeg}s`;
+          renderizar();
+          discarProximo();
+        }
+      }, tempoSeg * 1000);
+    }
+
+    function iniciarFila() {
+      if (!contatos.length) {
+        setLog('Suba uma planilha primeiro.');
+        return;
+      }
+      rodando = true;
+      discarProximo();
+    }
+
+    function pausarFila() {
+      rodando = false;
+      cancelarTimer();
+      setLog('Fila pausada.');
+    }
+
+    function pularProximo() {
+      if (!contatos.length) return;
+      cancelarTimer();
+      if (indiceAtual >= 0 && contatos[indiceAtual] && contatos[indiceAtual].status === 'discando') {
+        contatos[indiceAtual].status = 'pulado';
+        contatos[indiceAtual].detalhe = 'Pulado manualmente';
+      }
+      rodando = true;
+      renderizar();
+      discarProximo();
+    }
+
+    function marcarAtendido() {
+      if (indiceAtual < 0 || !contatos[indiceAtual]) return;
+      cancelarTimer();
+      rodando = false;
+      const contato = contatos[indiceAtual];
+      contato.status = 'atendido';
+      contato.detalhe = 'Atendido (Webphone)';
+      setLog(`Cliente atendeu: ${contato.nome} (${contato.telefone}). Fila pausada.`);
+      renderizar();
     }
 
     document.getElementById('formImportar').addEventListener('submit', async (e) => {
@@ -148,76 +236,50 @@
 
       const res = await fetch('/api/importar', { method: 'POST', body: formData });
       const data = await res.json();
-      if (!res.ok) alert(data.erro || 'Erro ao carregar planilha.');
+      if (!res.ok) {
+        alert(data.erro || 'Erro ao carregar planilha.');
+        return;
+      }
+
+      // Carrega a lista recém-importada do servidor
+      const estadoRes = await fetch('/api/estado');
+      const estadoData = await estadoRes.json();
+      contatos = estadoData.contatos || [];
+      indiceAtual = -1;
+      rodando = false;
+      cancelarTimer();
+      setLog(`${contatos.length} contato(s) carregado(s). Clique em Iniciar Fila.`);
+      renderizar();
     });
 
-    function iniciarFila() {
-      const ramal = document.getElementById('ramal').value.trim();
-      const tempoEsperaSeg = Number(document.getElementById('tempo').value) || 25;
-      fetch('/api/fila/iniciar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ramal, tempoEsperaSeg })
-      });
-    }
-
-    function pausarFila() {
-      fetch('/api/fila/pausar', { method: 'POST' });
-    }
-
-    function pularProximo() {
-      fetch('/api/fila/proximo', { method: 'POST' });
-    }
-
-    function marcarAtendido() {
-      fetch('/api/fila/atendido', { method: 'POST' });
-    }
-
-    fetch('/api/estado').then((r) => r.json()).then(renderizar);
-    const sse = new EventSource('/api/eventos');
-    sse.onmessage = (e) => renderizar(JSON.parse(e.data));
-
+    // Atalhos de teclado
     document.addEventListener('keydown', (e) => {
-    // Não dispara atalhos se você estiver digitando no campo de ramal ou tempo
-    if (e.target.tagName === 'INPUT') return;
+      if (e.target.tagName === 'INPUT') return;
 
-    if (e.code === 'Space' || e.code === 'ArrowRight') {
-      e.preventDefault();
-      pularProximo();
-    } else if (e.code === 'Enter') {
-      e.preventDefault();
-      marcarAtendido();
-    } else if (e.key.toLowerCase() === 'p') {
-      pausarFila();
-    }
-  });
+      if (e.code === 'Space' || e.code === 'ArrowRight') {
+        e.preventDefault();
+        pularProximo();
+      } else if (e.code === 'Enter') {
+        e.preventDefault();
+        marcarAtendido();
+      } else if (e.key.toLowerCase() === 'p') {
+        pausarFila();
+      }
+    });
 
-  // Solicita permissão do microfone assim que a página carrega
-  navigator.mediaDevices.getUserMedia({ audio: true })
-    .then(() => console.log('Microfone autorizado para o Webphone Sonax'))
-    .catch((err) => console.error('Erro ao liberar microfone:', err));
-
-  // Dispara a ligação direto pelo Webphone na tela, sem tocar o ramal antes
-  function discarPeloWebphone(numero) {
-    const limpo = String(numero).replace(/\D/g, '');
-    window.dispatchEvent(new CustomEvent('sonax:makeCall', {
-      detail: { numero: limpo }
-    }));
-  }
-
-  // Exemplo ao disparar o contato atual da fila:
-  function iniciarChamadaWebphone(contato) {
-    contato.status = 'discando';
-    contato.detalhe = 'Discando pelo Webphone...';
-    renderizarTabela();
-
-    discarPeloWebphone(contato.telefone);
-  }
-
+    // Carrega os contatos já existentes ao abrir a página
+    fetch('/api/estado')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.contatos && data.contatos.length) {
+          contatos = data.contatos;
+          setLog(`${contatos.length} contato(s) prontos na fila.`);
+          renderizar();
+        }
+      });
   </script>
 
-  <!-- Carrega o Webphone Sonax dentro da sua aplicação -->
+  <!-- Webphone Sonax -->
   <script id="widget-script" src="https://webphone2.sonax.cloud/widget?data=f5a69265f3a299df3c8a4458c30ac476804a71ef0a8b4f305e7c4ab45a2e2b445df0e97f95d63360db93f3facd217f0c8430d07bba71fd69dd7bf90b59aac428ab812a7870c9e49e0e574a75ab13d60b03b92a269a1805bf7f4242401d45be02&dataClient=87561"></script>
-
 </body>
 </html>
