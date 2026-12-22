@@ -15,7 +15,7 @@ const upload = multer({ storage: multer.memoryStorage() });
 
 // Variáveis de ambiente no Render
 const SONAX_CLICK2CALL_URL =
-  process.env.SONAX_CLICK2CALL_URL || 'https://api.sonax.net.br/click2call.php';
+  process.env.SONAX_CLICK2CALL_URL || 'https://click2call.sonax.net.br/sonax-click2call.php';
 const SONAX_ID_CLIENTE = process.env.SONAX_ID_CLIENTE || '';
 const SONAX_TOKEN = process.env.SONAX_TOKEN || '';
 const SONAX_SENHA = process.env.SONAX_SENHA || '';
@@ -101,13 +101,10 @@ async function discarProximo() {
   } else {
     try {
       const params = new URLSearchParams({
-        id_cliente: SONAX_ID_CLIENTE,
-        token: SONAX_TOKEN,
+        numero: contato.telefone,
         ramal: estadoFila.ramal,
-        destino: contato.telefone,
-        telefone: contato.telefone
+        token: SONAX_TOKEN
       });
-      if (SONAX_SENHA) params.append('senha', SONAX_SENHA);
 
       const url = `${SONAX_CLICK2CALL_URL}?${params.toString()}`;
       const response = await fetch(url, { method: 'GET' });
