@@ -126,7 +126,18 @@ assert.deepStrictEqual(status(r), ['nao_atendeu']);
 assert.strictEqual(r.discagens.length, 1);
 assert.strictEqual(r.desligamentos, 1);
 assert.strictEqual(r.relogiosAtivos, 0);
-assert.match(r.contatos[0].detalhe, /sem resposta em 22/);
+assert.match(r.contatos[0].detalhe, /tocou 22\.\ds sem resposta/);
+
+// Log real: só começou a tocar aos 18s. O tempo conta do primeiro toque, então dá para atender aos 38s
+const tardio = (t) => t >= 18000 && (t - 18000) % 5000 < 1000;
+r = simular({ contatos: ['1'], duracaoMs: 90000, roteiro: (t) => ({ som: t < 38000 ? tardio(t) : entre(t, 38500, 39000), evento: t > 38000 ? 'connected' : null }) });
+assert.deepStrictEqual(status(r), ['atendido']);
+r = simular({ contatos: ['1'], duracaoMs: 90000, roteiro: (t) => ({ som: tardio(t) }) });
+assert.match(r.contatos[0].detalhe, /tocou 22/);
+
+// Nunca tocou
+r = simular({ contatos: ['1'], duracaoMs: 90000, roteiro: () => ({ som: false }) });
+assert.match(r.contatos[0].detalhe, /não chegou a tocar em 45/);
 
 // Encerrou enquanto chamava: avança uma vez só, sem religar para o mesmo contato
 r = simular({ contatos: ['1', '2'], duracaoMs: 14000, roteiro: (t) => ({ som: t % 5000 < 1000, evento: t > 8000 ? 'terminated' : null }) });
@@ -185,7 +196,7 @@ assert.deepStrictEqual(status(r), ['pendente', 'pendente']);
 assert.strictEqual(r.rodando, false);
 
 // Webphone não confirma o fim: pausa em vez de ligar por cima
-r = simular({ contatos: ['1', '2'], duracaoMs: 60000, terminaAoDesligar: false, roteiro: () => ({ som: false }) });
+r = simular({ contatos: ['1', '2'], duracaoMs: 60000, terminaAoDesligar: false, roteiro: (t) => ({ som: t % 5000 < 1000 }) });
 assert.strictEqual(r.discagens.length, 1);
 assert.strictEqual(r.rodando, false);
 

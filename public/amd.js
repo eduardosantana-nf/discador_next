@@ -6,8 +6,10 @@ const AMD_LIMIAR_FALA = 0.02; // RMS do áudio (0 a 1)
 const AMD_PAUSA_MAX_MS = 300; // pausa entre palavras que ainda conta como fala contínua
 const AMD_FALA_MIN_MS = 200; // menos que isso é estalo da conexão, não "alô"
 const AMD_SILENCIO_HUMANO_MS = 700; // falou e calou isso tudo -> pessoa esperando resposta
-// Sem atendimento nesse tempo, desliga. A central da Sonax toca de novo no cliente ~25s depois se a chamada ficar aberta.
-const AMD_MAX_CHAMANDO_MS = 22000;
+// Tempo tocando sem ninguém atender, contado do primeiro toque (a operadora pode levar 15s ou mais para começar a tocar).
+// A central da Sonax liga de novo para o cliente ~25s depois do primeiro toque, então precisa ficar abaixo disso.
+const AMD_MAX_TOCANDO_MS = 22000;
+const AMD_MAX_SEM_TOQUE_MS = 45000; // discou e nem chegou a tocar
 const AMD_MAX_INICIO_MS = 5000; // webphone nem começou a discar
 
 // niveis: RMS de cada frame. Devolve 'HUMANO', 'CAIXA_POSTAL' ou null (indefinido).
@@ -103,6 +105,7 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
   let analyser = null;
   let buf = null;
   let semAudio = false;
+  let tocouEm = 0;
   let atendeuEm = 0;
   let idxAtendeu = 0;
   let acabou = false;
@@ -161,7 +164,9 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
       analyser.getFloatTimeDomainData(buf);
       let soma = 0;
       for (const v of buf) soma += v * v;
-      niveis.push(Math.sqrt(soma / buf.length));
+      const rms = Math.sqrt(soma / buf.length);
+      niveis.push(rms);
+      if (!tocouEm && rms >= AMD_LIMIAR_FALA) tocouEm = Date.now();
     } catch (err) {
       semAudio = true;
       console.warn('[AMD] sem leitura de áudio:', err.message);
@@ -181,8 +186,10 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
     if (!atendeuEm) {
       if (classificarAmd(niveis, falaContinuaMs, true) === 'CAIXA_POSTAL') {
         fim('CAIXA_POSTAL', `gravação antes de atender, ${seg(decorrido)}s`);
-      } else if (decorrido > AMD_MAX_CHAMANDO_MS) {
-        fim('NAO_ATENDEU', `sem resposta em ${seg(decorrido)}s`);
+      } else if (tocouEm && Date.now() - tocouEm > AMD_MAX_TOCANDO_MS) {
+        fim('NAO_ATENDEU', `tocou ${seg(Date.now() - tocouEm)}s sem resposta`);
+      } else if (!tocouEm && decorrido > AMD_MAX_SEM_TOQUE_MS) {
+        fim('NAO_ATENDEU', `não chegou a tocar em ${seg(decorrido)}s`);
       }
       return;
     }
