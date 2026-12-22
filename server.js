@@ -111,7 +111,9 @@ async function discarProximo() {
       const response = await fetch(url, { method: 'GET' });
       const texto = await response.text();
 
-      contato.detalhe = texto ? texto.slice(0, 100) : `HTTP ${response.status}`;
+      contato.detalhe = texto && !texto.includes('SEM RAMAL')
+        ? texto.slice(0, 100)
+        : `Disparado para o ramal / fila (${contato.telefone})`;
       estadoFila.ultimoLog = `Discando para ${contato.nome} (${contato.telefone})...`;
       notificarTela();
     } catch (err) {
