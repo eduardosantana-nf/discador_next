@@ -116,6 +116,39 @@
         </table>
       </div>
     </section>
+
+    <!-- 3. Contatos na Fila -->
+    <section class="content">
+      <div class="subtabs-bar">
+        <div class="pill-tabs">
+          <button type="button" class="tab active" data-filter="todos">Todos <span class="count" id="cnt-todos">0</span></button>
+          <button type="button" class="tab" data-filter="pendente">Pendentes <span class="count" id="cnt-pendente">0</span></button>
+          <button type="button" class="tab" data-filter="atendido">Atendidos <span class="count" id="cnt-atendido">0</span></button>
+          <button type="button" class="tab" data-filter="nao_atendeu">Não atendidos <span class="count" id="cnt-nao_atendeu">0</span></button>
+        </div>
+
+        <div class="subtabs-actions">
+          <input type="text" id="quickFilter" class="toolbar-input" placeholder="Filtrar nome ou telefone..." />
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:52px;">#</th>
+              <th>Nome</th>
+              <th>Telefone</th>
+              <th>Status</th>
+              <th>Detalhe</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyContatos">
+            <tr><td colspan="5" class="empty">Nenhum contato carregado ainda. Envie uma planilha à esquerda para começar.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
