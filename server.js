@@ -14,8 +14,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 const upload = multer({ storage: multer.memoryStorage() });
 
 // Variáveis de ambiente no Render
-const SONAX_QUEUE2CALL_URL =
-  process.env.SONAX_QUEUE2CALL_URL || 'https://api.sonax.net.br/sonax-queue2call.php';
+const SONAX_CLICK2CALL_URL =
+  process.env.SONAX_CLICK2CALL_URL || 'https://click2call.sonax.net.br/sonax-click2call.php';
 const SONAX_ID_FILA = process.env.SONAX_ID_FILA || '1054157';
 const SONAX_ID_CLIENTE = process.env.SONAX_ID_CLIENTE || '';
 const SONAX_TOKEN = process.env.SONAX_TOKEN || '';
@@ -180,14 +180,20 @@ async function discarProximo() {
   } else {
     try {
       const params = new URLSearchParams({
-        telefone: contato.telefone,
-        fila: SONAX_ID_FILA,
-        token: SONAX_TOKEN
+        token: SONAX_TOKEN,
+        numero: contato.telefone,
+        ramal: estadoFila.ramal,
+        resposta: 'json',
+        var_1: String(contato.id)
       });
 
-      const url = `${SONAX_QUEUE2CALL_URL}?${params.toString()}`;
+      const url = `${SONAX_CLICK2CALL_URL}?${params.toString()}`;
       const response = await fetch(url, { method: 'GET' });
       const texto = await response.text();
+
+      contato.detalhe = texto ? texto.slice(0, 120) : `HTTP ${response.status}`;
+      estadoFila.ultimoLog = `Discando para ${contato.nome} (${contato.telefone}) no ramal ${estadoFila.ramal}...`;
+      notificarTela();
 
       contato.detalhe = texto && !texto.includes('SEM RAMAL')
         ? texto.slice(0, 100)
