@@ -35,6 +35,83 @@ const estadoFila = {
 let timerProximo = null;
 const clientesSse = [];
 
+const SONAX_STATUS_URL =
+  process.env.SONAX_STATUS_URL ||
+  'https://api.sonax.net.br/a2billing_v2/admin/Public/dbdial_webapi.php';
+
+let intervalMonitor = null;
+
+function pararMonitoramento() {
+  if (intervalMonitor) {
+    clearInterval(intervalMonitor);
+    intervalMonitor = null;
+  }
+}
+
+async function consultarStatusRamal(ramal) {
+  const params = new URLSearchParams({
+    acao: 'verifica_status_ramal',
+    ramal: ramal,
+    token: SONAX_TOKEN
+  });
+  const url = `${SONAX_STATUS_URL}?${params.toString()}`;
+  const res = await fetch(url, { method: 'GET' });
+  const texto = await res.text();
+  return texto.trim().toLowerCase();
+}
+
+function iniciarMonitoramentoStatus(contato) {
+  pararMonitoramento();
+  let jaEntrouEmLigacao = false;
+
+  intervalMonitor = setInterval(async () => {
+    // Se já saiu de discando, para de monitorar
+    if (contato.status !== 'discando' || !estadoFila.rodando) {
+      pararMonitoramento();
+      return;
+    }
+
+    try {
+      const statusTexto = await consultarStatusRamal(estadoFila.ramal);
+      console.log(`[Monitor Ramal ${estadoFila.ramal}] -> ${statusTexto}`);
+
+      const estaFalando =
+        statusTexto.includes('falando') ||
+        statusTexto.includes('ocupad') ||
+        statusTexto.includes('em uso') ||
+        statusTexto.includes('inuse') ||
+        statusTexto.includes('busy');
+
+      const estaDisponivel =
+        statusTexto.includes('disponivel') ||
+        statusTexto.includes('disponível') ||
+        statusTexto.includes('livre');
+
+      if (estaFalando) {
+        jaEntrouEmLigacao = true;
+        cancelarTimer(); // Para o cronômetro de 20s imediatamente
+        pararMonitoramento();
+        contato.status = 'atendido';
+        contato.detalhe = `Atendido (${statusTexto})`;
+        estadoFila.emAtendimento = true;
+        estadoFila.rodando = false;
+        estadoFila.ultimoLog = `Cliente atendeu: ${contato.nome} (${contato.telefone})! Fila pausada.`;
+        notificarTela();
+      } else if (jaEntrouEmLigacao && estaDisponivel) {
+        // Estava falando e voltou a ficar livre -> encerrou sem atender / recusou
+        cancelarTimer();
+        pararMonitoramento();
+        contato.status = 'nao_atendeu';
+        contato.detalhe = 'Encerrada / Não atendida';
+        notificarTela();
+        discarProximo();
+      }
+    } catch (err) {
+      console.log('[Monitor Erro]:', err.message);
+    }
+  }, 2000);
+}
+
 function limparTelefone(valor) {
   if (!valor) return '';
   return String(valor).replace(/\D/g, '');
@@ -45,6 +122,7 @@ function cancelarTimer() {
     clearTimeout(timerProximo);
     timerProximo = null;
   }
+  pararMonitoramento();
 }
 
 function notificarTela() {
@@ -123,6 +201,8 @@ async function discarProximo() {
       notificarTela();
     }
   }
+
+  iniciarMonitoramentoStatus(contato);
 
   // Agenda o pulo automático para o próximo contato se ninguém atender em X segundos
   const ms = Math.max(5, Number(estadoFila.tempoEsperaSeg) || 25) * 1000;

@@ -176,6 +176,21 @@
     fetch('/api/estado').then((r) => r.json()).then(renderizar);
     const sse = new EventSource('/api/eventos');
     sse.onmessage = (e) => renderizar(JSON.parse(e.data));
+
+    document.addEventListener('keydown', (e) => {
+    // Não dispara atalhos se você estiver digitando no campo de ramal ou tempo
+    if (e.target.tagName === 'INPUT') return;
+
+    if (e.code === 'Space' || e.code === 'ArrowRight') {
+      e.preventDefault();
+      pularProximo();
+    } else if (e.code === 'Enter') {
+      e.preventDefault();
+      marcarAtendido();
+    } else if (e.key.toLowerCase() === 'p') {
+      pausarFila();
+    }
+  });
   </script>
 </body>
 </html>
