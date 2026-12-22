@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 
 let contatos = [];
+let inicioStatusChamandoMs = 0;
+let jaViuChamando = false;
 let indiceAtual = -1;
 let rodando = false;
 let timerProximo = null;
