@@ -248,29 +248,46 @@ app.post('/api/fila/atendido', (req, res) => {
 // Webhook do Sonax: quando avisar atendimento, para a fila no cliente atual
 function processarWebhook(req, res) {
   const dados = req.method === 'POST' ? { ...req.query, ...req.body } : req.query;
-  const textoDados = JSON.stringify(dados).toLowerCase();
-
   console.log('Webhook Sonax recebido:', dados);
 
   const atual = estadoFila.contatos[estadoFila.indiceAtual];
-  const pareceAtendido =
-    textoDados.includes('atendid') ||
-    textoDados.includes('answer') ||
-    textoDados.includes('falando');
+  if (!atual) {
+    return res.status(200).json({ ok: true, aviso: 'Nenhum contato ativo na fila.' });
+  }
 
-  if (atual && pareceAtendido) {
+  const evento = String(dados.evento || '').toLowerCase();
+  const status = String(dados.status || '').toLowerCase();
+  const atendida = String(dados.atendida || '').toUpperCase();
+
+  // Caso 1: Cliente atendeu -> para a fila aqui
+  if (evento === 'atendido' || atendida === 'S' || status.includes('atendid')) {
     cancelarTimer();
     atual.status = 'atendido';
-    atual.detalhe = 'Atendido (via Webhook Sonax)';
+    atual.detalhe = `Atendido (${dados.ramal || estadoFila.ramal})`;
     estadoFila.emAtendimento = true;
     estadoFila.rodando = false;
-    estadoFila.ultimoLog = `Cliente atendeu: ${atual.nome} (${atual.telefone})!`;
+    estadoFila.ultimoLog = `Cliente atendeu: ${atual.nome} (${atual.telefone})! Fila pausada.`;
     notificarTela();
+    return res.status(200).json({ ok: true });
+  }
+
+  // Caso 2: Ligação desligada/recusada/ocupada sem atendimento -> pula pro próximo na hora
+  if (
+    evento === 'desligado' &&
+    (atendida === 'N' || status.includes('ocupad') || status.includes('nao') || status.includes('recus'))
+  ) {
+    if (atual.status === 'discando') {
+      cancelarTimer();
+      atual.status = 'nao_atendeu';
+      atual.detalhe = `Recusada / Não atendida (${dados.status || 'desligada'})`;
+      estadoFila.ultimoLog = `${atual.nome} não atendeu. Pulando para o próximo...`;
+      notificarTela();
+      discarProximo();
+    }
   }
 
   res.status(200).json({ ok: true });
 }
-
 app.get('/webhook/sonax', processarWebhook);
 app.post('/webhook/sonax', processarWebhook);
 
