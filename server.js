@@ -157,7 +157,17 @@ app.post('/api/importar', upload.single('planilha'), (req, res) => {
       const nome =
         linha.Nome || linha.nome || linha.NOME || linha.Cliente || linha.cliente || 'Sem nome';
       const telBruto =
-        linha.Telefone || linha.telefone || linha.TELEFONE || linha.Celular || linha.celular || linha.Numero || linha.numero || '';
+        linha.Telefone ||
+        linha.telefone ||
+        linha.TELEFONE ||
+        linha.Celular ||
+        linha.celular ||
+        linha.Número ||
+        linha.número ||
+        linha.Numero ||
+        linha.numero ||
+        linha.NÚMERO ||
+        '';
       const telefone = limparTelefone(telBruto);
       const observacao = linha.Observacao || linha.observacao || linha.CPF || linha.cpf || '';
 
