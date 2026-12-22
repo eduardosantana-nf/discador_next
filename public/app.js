@@ -10,32 +10,67 @@ let iaAtiva = false;
 let analisandoAtendimento = false;
 let inicioDiscagemMs = 0;
 
-function classificarPorTempo() {
-  const contato = contatos[indiceAtual];
-  if (!contato) return;
+function iniciarObservadorSonax() {
+  const observer = new MutationObserver(() => {
+    if (!rodando || indiceAtual < 0) return;
+    const contato = contatos[indiceAtual];
+    if (!contato || contato.status !== 'discando') return;
 
-  const decorridoMs = Date.now() - inicioDiscagemMs;
-  const decorridoSeg = (decorridoMs / 1000).toFixed(2);
-  const limiteSeg = Number($('limiteCaixaPostal')?.value) || 2.0;
+    const widget = document.querySelector('.SonaxWidget, #widget');
+    if (!widget) return;
 
-  if (decorridoMs > limiteSeg * 1000) {
-    // Passou do limite -> Caixa Postal
-    contato.status = 'nao_atendeu';
-    contato.detalhe = `Caixa postal (delay ${decorridoSeg}s)`;
-    setLog(`Caixa postal detectada (${decorridoSeg}s) em ${contato.nome}. Pulando...`);
-    showToast(`Caixa postal (${decorridoSeg}s): ${contato.nome}`, 'warning');
-    desligarChamadaSonax();
-    definirAudioWebphone(true);
-    rodando = true;
-    renderizar();
-    setTimeout(() => discarProximo(), 800);
-  } else {
-    // Conectou rápido -> Humano
-    marcarAtendido(true);
-    contato.detalhe = `Atendido (${decorridoSeg}s)`;
-    renderizar();
-  }
+    const texto = (widget.innerText || widget.textContent || '').toLowerCase();
+
+    // 1. Detectou "Chamando..." na barra vermelha do Sonax
+    if (texto.includes('chamando') && !jaViuChamando) {
+      jaViuChamando = true;
+      inicioStatusChamandoMs = Date.now();
+      console.log('[Sonax] Entrou em "Chamando..." às', inicioStatusChamandoMs);
+      return;
+    }
+
+    // 2. Mudou de "Chamando..." para "Chamada em progresso"
+    if (texto.includes('chamada em progresso') && jaViuChamando) {
+      const decorridoMs = Date.now() - inicioStatusChamandoMs;
+      const decorridoSeg = (decorridoMs / 1000).toFixed(2);
+      const limiteSeg = Number($('limiteCaixaPostal')?.value) || 2.0;
+
+      // Reseta para a próxima ligação
+      jaViuChamando = false;
+      inicioStatusChamandoMs = 0;
+      discarPeloWebphone(contato.telefone);
+
+      console.log(`[Sonax] Transição Chamando -> Em progresso em ${decorridoSeg}s`);
+
+      if (decorridoMs > limiteSeg * 1000) {
+        // Demorou mais que o limite -> Caixa Postal
+        contato.status = 'nao_atendeu';
+        contato.detalhe = `Caixa postal (delay ${decorridoSeg}s)`;
+        setLog(`Caixa postal (${decorridoSeg}s) em ${contato.nome}. Pulando...`);
+        showToast(`Caixa postal (${decorridoSeg}s): ${contato.nome}`, 'warning');
+        desligarChamadaSonax();
+        definirAudioWebphone(true);
+        rodando = true;
+        renderizar();
+        setTimeout(() => discarProximo(), 800);
+      } else {
+        // Transição instantânea -> Humano
+        marcarAtendido(true);
+        contato.detalhe = `Atendido (${decorridoSeg}s)`;
+        renderizar();
+      }
+    }
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true
+  });
 }
+
+// Inicia o observador assim que a página carregar
+iniciarObservadorSonax();
 
 function desligarChamadaSonax() {
   // Tenta disparar evento de desligar ou clicar no botão vermelho dentro do widget
@@ -92,19 +127,6 @@ function cancelarTimer() {
     timerProximo = null;
   }
 }
-
-// Intercepta o log nativo do Webphone Sonax quando o cliente atende a chamada
-const originalConsoleLog = console.log.bind(console);
-console.log = function (...args) {
-  originalConsoleLog(...args);
-
-  const texto = args.map((a) => String(a)).join(' ').toLowerCase();
-  if (texto.includes('coonected start starttimer') || texto.includes('connected start starttimer')) {
-    if (rodando && indiceAtual >= 0 && contatos[indiceAtual]?.status === 'discando') {
-      classificarPorTempo();
-    }
-  }
-};
 
 // Permissão de microfone
 navigator.mediaDevices.getUserMedia({ audio: true })
