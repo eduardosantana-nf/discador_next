@@ -191,6 +191,33 @@
       pausarFila();
     }
   });
+
+  // Solicita permissão do microfone assim que a página carrega
+  navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(() => console.log('Microfone autorizado para o Webphone Sonax'))
+    .catch((err) => console.error('Erro ao liberar microfone:', err));
+
+  // Dispara a ligação direto pelo Webphone na tela, sem tocar o ramal antes
+  function discarPeloWebphone(numero) {
+    const limpo = String(numero).replace(/\D/g, '');
+    window.dispatchEvent(new CustomEvent('sonax:makeCall', {
+      detail: { numero: limpo }
+    }));
+  }
+
+  // Exemplo ao disparar o contato atual da fila:
+  function iniciarChamadaWebphone(contato) {
+    contato.status = 'discando';
+    contato.detalhe = 'Discando pelo Webphone...';
+    renderizarTabela();
+
+    discarPeloWebphone(contato.telefone);
+  }
+
   </script>
+
+  <!-- Carrega o Webphone Sonax dentro da sua aplicação -->
+  <script id="widget-script" src="https://webphone2.sonax.cloud/widget?data=f5a69265f3a299df3c8a4458c30ac476804a71ef0a8b4f305e7c4ab45a2e2b445df0e97f95d63360db93f3facd217f0c8430d07bba71fd69dd7bf90b59aac428ab812a7870c9e49e0e574a75ab13d60b03b92a269a1805bf7f4242401d45be02&dataClient=87561"></script>
+
 </body>
 </html>
