@@ -406,6 +406,72 @@ app.get('/api/eventos', (req, res) => {
   });
 });
 
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+
+// Recebe ~3,5s de áudio da aba e classifica com Gemini se é humano ou caixa postal
+app.post('/api/analisar-atendimento', upload.single('audio'), async (req, res) => {
+  try {
+    if (!GEMINI_API_KEY) {
+      return res.json({ resultado: 'HUMANO', motivo: 'GEMINI_API_KEY não configurada' });
+    }
+    if (!req.file || !req.file.buffer?.length) {
+      return res.json({ resultado: 'HUMANO', motivo: 'Áudio vazio' });
+    }
+
+    const base64Audio = req.file.buffer.toString('base64');
+    const mimeType = req.file.mimetype || 'audio/webm';
+
+    const prompt =
+      'Ouça este áudio dos primeiros segundos de uma ligação telefônica atendida no Brasil. ' +
+      'Responda APENAS com uma única palavra: CAIXA_POSTAL se for gravação de operadora, secretária eletrônica, ' +
+      'mensagem de número ocupado/indisponível/desligado ou sinal/beep; ou HUMANO se for uma pessoa real falando (ex: "alô", "oi", "bom dia") ou silêncio aguardando alguém falar.';
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              {
+                inlineData: {
+                  mimeType: mimeType.split(';')[0],
+                  data: base64Audio
+                }
+              }
+            ]
+          }
+        ],
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 10
+        }
+      })
+    });
+
+    if (!response.ok) {
+      const errTxt = await response.text();
+      console.error('[Gemini IA Erro]:', errTxt);
+      return res.json({ resultado: 'HUMANO', motivo: `HTTP ${response.status}` });
+    }
+
+    const data = await response.json();
+    const resposta = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '')
+      .trim()
+      .toUpperCase();
+
+    console.log('[IA Atendimento] ->', resposta);
+    const ehCaixaPostal = resposta.includes('CAIXA_POSTAL') || resposta.includes('CAIXA POSTAL');
+    res.json({ resultado: ehCaixaPostal ? 'CAIXA_POSTAL' : 'HUMANO', bruto: resposta });
+  } catch (err) {
+    console.error('[IA Atendimento Exceção]:', err.message);
+    res.json({ resultado: 'HUMANO', motivo: err.message });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Discador Sequencial rodando na porta ${PORT}`);
 });

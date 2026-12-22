@@ -515,6 +515,11 @@ tr.ativo td:first-child {
 .status-chip.nao_atendeu,
 .status-chip.pulado { background: rgba(245, 158, 11, 0.16); color: #FCD34D; border: 1px solid rgba(245, 158, 11, 0.35); }
 .status-chip.erro { background: rgba(244, 63, 94, 0.16); color: #FDA4AF; border: 1px solid rgba(244, 63, 94, 0.35); }
+.status-chip.analisando {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7DD3FC;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
 
 /* Toasts */
 .toast-container {

@@ -5,6 +5,119 @@ let indiceAtual = -1;
 let rodando = false;
 let timerProximo = null;
 let filtroAba = 'todos';
+let tabAudioStream = null;
+let iaAtiva = false;
+let analisandoAtendimento = false;
+
+window.ativarDetectorIA = async function () {
+  const btn = $('btnDetectorIA');
+
+  if (iaAtiva && tabAudioStream) {
+    tabAudioStream.getTracks().forEach((t) => t.stop());
+    tabAudioStream = null;
+    iaAtiva = false;
+    btn.textContent = 'Ativar Detector IA (Caixa Postal)';
+    showToast('Detector IA desativado.', 'info');
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: true
+    });
+
+    const audioTracks = stream.getAudioTracks();
+    if (!audioTracks.length) {
+      stream.getTracks().forEach((t) => t.stop());
+      showToast('Marque a opção "Compartilhar áudio da aba" ao selecionar.', 'warning', 5000);
+      return;
+    }
+
+    // Não precisamos do vídeo, só do áudio
+    stream.getVideoTracks().forEach((t) => t.stop());
+    tabAudioStream = new MediaStream(audioTracks);
+    iaAtiva = true;
+    btn.textContent = 'Detector IA: ATIVO ✓';
+    showToast('Detector de Caixa Postal ativado!', 'success');
+
+    audioTracks[0].addEventListener('ended', () => {
+      iaAtiva = false;
+      tabAudioStream = null;
+      btn.textContent = 'Ativar Detector IA (Caixa Postal)';
+    });
+  } catch (err) {
+    showToast('Permissão de áudio da aba cancelada.', 'warning');
+  }
+};
+
+function desligarChamadaSonax() {
+  // Tenta disparar evento de desligar ou clicar no botão vermelho dentro do widget
+  window.dispatchEvent(new CustomEvent('sonax:hangup'));
+  const activeBar = document.getElementById('active-call-minimized');
+  const btnHangup = activeBar?.querySelector('button, .hangup, [onclick*="hang"], [onclick*="end"]');
+  if (btnHangup) btnHangup.click();
+}
+
+async function analisarComIA() {
+  if (!iaAtiva || !tabAudioStream || analisandoAtendimento) {
+    marcarAtendido(true);
+    return;
+  }
+
+  const contato = contatos[indiceAtual];
+  if (!contato) return;
+
+  analisandoAtendimento = true;
+  cancelarTimer();
+  contato.status = 'analisando';
+  contato.detalhe = 'Ouvindo 3,5s com IA...';
+  setLog(`Analisando áudio de ${contato.nome} com IA...`);
+  renderizar();
+
+  try {
+    const chunks = [];
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : 'audio/webm';
+    const recorder = new MediaRecorder(tabAudioStream, { mimeType });
+
+    const audioBlob = await new Promise((resolve) => {
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+      recorder.start();
+      setTimeout(() => {
+        if (recorder.state !== 'inactive') recorder.stop();
+      }, 3500);
+    });
+
+    const formData = new FormData();
+    formData.append('audio', audioBlob, 'atendimento.webm');
+
+    const res = await fetch('/api/analisar-atendimento', { method: 'POST', body: formData });
+    const data = await res.json();
+
+    if (data.resultado === 'CAIXA_POSTAL') {
+      contato.status = 'nao_atendeu';
+      contato.detalhe = 'Caixa postal (detectada por IA)';
+      setLog(`Caixa postal detectada em ${contato.nome}. Pulando...`);
+      showToast(`Caixa postal pulada: ${contato.nome}`, 'warning');
+      desligarChamadaSonax();
+      rodando = true;
+      renderizar();
+      setTimeout(() => discarProximo(), 800);
+    } else {
+      marcarAtendido(true);
+    }
+  } catch (err) {
+    console.error('Erro ao analisar áudio com IA:', err);
+    marcarAtendido(true);
+  } finally {
+    analisandoAtendimento = false;
+  }
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -56,7 +169,7 @@ console.log = function (...args) {
   const texto = args.map((a) => String(a)).join(' ').toLowerCase();
   if (texto.includes('coonected start starttimer') || texto.includes('connected start starttimer')) {
     if (rodando && indiceAtual >= 0 && contatos[indiceAtual]?.status === 'discando') {
-      marcarAtendido(true);
+      analisarComIA();
     }
   }
 };
@@ -174,9 +287,15 @@ window.pausarFila = function () {
 window.pularProximo = function () {
   if (!contatos.length) return;
   cancelarTimer();
-  if (indiceAtual >= 0 && contatos[indiceAtual] && contatos[indiceAtual].status === 'discando') {
-    contatos[indiceAtual].status = 'pulado';
-    contatos[indiceAtual].detalhe = 'Pulado manualmente';
+  const atual = contatos[indiceAtual];
+  if (atual && (atual.status === 'discando' || atual.status === 'atendido' || atual.status === 'analisando')) {
+    if (atual.status === 'atendido') {
+      atual.status = 'nao_atendeu';
+      atual.detalhe = 'Caixa postal / Pulado';
+    } else {
+      atual.status = 'pulado';
+      atual.detalhe = 'Pulado manualmente';
+    }
   }
   rodando = true;
   renderizar();
