@@ -3,159 +3,179 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Importador Discador Sonax</title>
+  <title>Discador Sequencial - Sonax</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #f4f6f8; color: #1f2937; margin: 0; padding: 24px; }
-    .container { max-width: 960px; margin: 0 auto; display: grid; gap: 20px; }
+    .container { max-width: 980px; margin: 0 auto; display: grid; gap: 18px; }
     .card { background: #fff; border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-    h1 { margin: 0 0 8px; font-size: 22px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
     h2 { margin: 0 0 12px; font-size: 16px; }
-    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-    input[type="text"], input[type="file"] {
-      width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; margin-bottom: 14px;
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    input[type="text"], input[type="number"], input[type="file"] {
+      width: 100%; padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 6px; margin-bottom: 12px;
     }
+    .botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     button {
-      background: #10b981; color: #fff; border: none; padding: 11px 18px;
-      border-radius: 6px; font-weight: 600; cursor: pointer;
+      border: none; padding: 10px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; color: #fff;
     }
-    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-verde { background: #10b981; }
+    .btn-azul { background: #3b82f6; }
+    .btn-amarelo { background: #f59e0b; }
+    .btn-vermelho { background: #ef4444; }
+    .btn-roxo { background: #8b5cf6; }
+    .status-bar {
+      margin-top: 12px; padding: 10px 12px; border-radius: 6px;
+      background: #f3f4f6; font-size: 14px; font-weight: 500;
+    }
     .aviso {
       background: #fef3c7; color: #92400e; padding: 10px 12px; border-radius: 6px;
-      font-size: 13px; margin-top: 12px; display: none;
+      font-size: 13px; margin-top: 10px; display: none;
     }
-    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
+    tr.ativo { background: #eff6ff; font-weight: 600; }
     .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-    .enviado { background: #d1fae5; color: #065f46; }
-    .simulado { background: #e0e7ff; color: #3730a3; }
+    .pendente { background: #e5e7eb; color: #374151; }
+    .discando { background: #dbeafe; color: #1d4ed8; }
+    .atendido { background: #d1fae5; color: #065f46; }
+    .nao_atendeu, .pulado { background: #fef3c7; color: #92400e; }
     .erro, .ignorado { background: #fee2e2; color: #991b1b; }
-    pre { background: #f9fafb; padding: 8px; border-radius: 6px; font-size: 12px; overflow-x: auto; margin: 4px 0 0; }
-    .evento { border-left: 3px solid #10b981; padding: 8px 12px; margin-bottom: 10px; background: #f9fafb; border-radius: 0 6px 6px 0; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="card">
-      <h1>Importador Discador Sonax</h1>
+      <h1>Discador Sequencial — Sonax</h1>
       <p style="margin:0; font-size:14px; color:#6b7280;">
-        Envie uma planilha <strong>.xlsx</strong> ou <strong>.csv</strong> com colunas <code>Nome</code> e <code>Telefone</code>.
+        Liga um por vez no seu MicroSIP. Se não atender no tempo configurado, pula para o próximo. Quando atender, pausa a fila.
+      </p>
+      <div id="avisoSimulacao" class="aviso">
+        Modo simulação ativo: preencha <code>SONAX_ID_CLIENTE</code> e <code>SONAX_TOKEN</code> no Render para discar de verdade.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>1. Subir Planilha</h2>
+      <form id="formImportar">
+        <input type="file" id="planilha" accept=".xlsx,.xls,.csv" required />
+        <button type="submit" class="btn-azul">Carregar Fila</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>2. Controle da Fila</h2>
+      <div class="grid-2">
+        <div>
+          <label for="ramal">Seu Ramal no MicroSIP</label>
+          <input type="text" id="ramal" value="101" placeholder="Ex: 101" />
+        </div>
+        <div>
+          <label for="tempo">Segundos de espera antes de pular</label>
+          <input type="number" id="tempo" value="25" min="5" max="120" />
+        </div>
+      </div>
+
+      <div class="botoes">
+        <button class="btn-verde" onclick="iniciarFila()">Iniciar Fila</button>
+        <button class="btn-roxo" onclick="marcarAtendido()">Cliente Atendeu (Parar Aqui)</button>
+        <button class="btn-amarelo" onclick="pularProximo()">Próximo Contato</button>
+        <button class="btn-vermelho" onclick="pausarFila()">Pausar Fila</button>
+      </div>
+
+      <div class="status-bar" id="statusLog">Aguardando planilha...</div>
+      <p style="margin:8px 0 0; font-size:12px; color:#6b7280;">
+        Webhook (opcional na fila 715881 do Sonax): <code id="urlWebhook"></code>
       </p>
     </div>
 
     <div class="card">
-      <h2>1. Importar Contatos</h2>
-      <form id="formImportar">
-        <label for="id_campanha">ID da Campanha (opcional se já configurado no Render)</label>
-        <input type="text" id="id_campanha" placeholder="Ex: 1234" />
-
-        <label for="planilha">Planilha (.xlsx ou .csv)</label>
-        <input type="file" id="planilha" accept=".xlsx,.xls,.csv" required />
-
-        <button type="submit" id="btnEnviar">Enviar para o Discador</button>
-      </form>
-
-      <div id="avisoSimulacao" class="aviso">
-        Modo simulação ativo: as credenciais do Sonax ainda não foram preenchidas nas variáveis de ambiente do Render.
-      </div>
-
-      <table id="tabelaResultados" style="display:none;">
+      <h2>3. Contatos na Fila</h2>
+      <table>
         <thead>
           <tr>
+            <th>#</th>
             <th>Nome</th>
             <th>Telefone</th>
             <th>Status</th>
             <th>Detalhe</th>
           </tr>
         </thead>
-        <tbody></tbody>
+        <tbody id="tbodyContatos">
+          <tr><td colspan="5" style="color:#9ca3af;">Nenhum contato carregado.</td></tr>
+        </tbody>
       </table>
-    </div>
-
-    <div class="card">
-      <h2>2. Atendimentos em Tempo Real (Webhook)</h2>
-      <p style="margin:0 0 12px; font-size:13px; color:#6b7280;">
-        Configure na Fila 715881 do Sonax a URL:
-        <code id="urlWebhook"></code>
-      </p>
-      <div id="listaEventos">
-        <p style="font-size:13px; color:#9ca3af;">Aguardando chamadas...</p>
-      </div>
     </div>
   </div>
 
   <script>
     document.getElementById('urlWebhook').textContent = window.location.origin + '/webhook/sonax';
 
-    const form = document.getElementById('formImportar');
-    const btn = document.getElementById('btnEnviar');
-    const tabela = document.getElementById('tabelaResultados');
-    const tbody = tabela.querySelector('tbody');
-    const aviso = document.getElementById('avisoSimulacao');
+    function renderizar(data) {
+      const { estado, contatos } = data;
+      document.getElementById('statusLog').textContent = estado.ultimoLog;
+      document.getElementById('avisoSimulacao').style.display = estado.modoSimulacao ? 'block' : 'none';
 
-    form.addEventListener('submit', async (e) => {
+      const tbody = document.getElementById('tbodyContatos');
+      if (!contatos.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:#9ca3af;">Nenhum contato carregado.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = '';
+      contatos.forEach((c, idx) => {
+        const tr = document.createElement('tr');
+        if (idx === estado.indiceAtual) tr.className = 'ativo';
+        tr.innerHTML = `
+          <td>${c.id}</td>
+          <td>${c.nome}</td>
+          <td>${c.telefone}</td>
+          <td><span class="badge ${c.status}">${c.status.replace('_', ' ')}</span></td>
+          <td>${c.detalhe}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    document.getElementById('formImportar').addEventListener('submit', async (e) => {
       e.preventDefault();
       const arquivo = document.getElementById('planilha').files[0];
       if (!arquivo) return;
 
       const formData = new FormData();
       formData.append('planilha', arquivo);
-      formData.append('id_campanha', document.getElementById('id_campanha').value.trim());
 
-      btn.disabled = true;
-      btn.textContent = 'Processando...';
-      tbody.innerHTML = '';
-
-      try {
-        const res = await fetch('/api/importar', { method: 'POST', body: formData });
-        const data = await res.json();
-
-        if (!res.ok) {
-          alert(data.erro || 'Erro ao importar.');
-          return;
-        }
-
-        aviso.style.display = data.modoSimulacao ? 'block' : 'none';
-        tabela.style.display = 'table';
-
-        for (const item of data.resultados) {
-          const tr = document.createElement('tr');
-          tr.innerHTML = `
-            <td>${item.nome}</td>
-            <td>${item.telefone}</td>
-            <td><span class="badge ${item.status}">${item.status}</span></td>
-            <td>${item.detalhe}</td>
-          `;
-          tbody.appendChild(tr);
-        }
-      } catch (err) {
-        alert('Falha de conexão com o servidor.');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Enviar para o Discador';
-      }
+      const res = await fetch('/api/importar', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok) alert(data.erro || 'Erro ao carregar planilha.');
     });
 
-    // Renderiza eventos do Webhook
-    const listaEventos = document.getElementById('listaEventos');
-    function adicionarEvento(ev, noTopo = true) {
-      if (listaEventos.querySelector('p')) listaEventos.innerHTML = '';
-      const div = document.createElement('div');
-      div.className = 'evento';
-      div.innerHTML = `
-        <strong style="font-size:12px;">${ev.recebidoEm}</strong>
-        <pre>${JSON.stringify(ev.dados, null, 2)}</pre>
-      `;
-      if (noTopo) listaEventos.prepend(div);
-      else listaEventos.appendChild(div);
+    function iniciarFila() {
+      const ramal = document.getElementById('ramal').value.trim();
+      const tempoEsperaSeg = Number(document.getElementById('tempo').value) || 25;
+      fetch('/api/fila/iniciar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ramal, tempoEsperaSeg })
+      });
     }
 
-    fetch('/api/atendimentos')
-      .then((r) => r.json())
-      .then((lista) => lista.forEach((ev) => adicionarEvento(ev, false)));
+    function pausarFila() {
+      fetch('/api/fila/pausar', { method: 'POST' });
+    }
 
+    function pularProximo() {
+      fetch('/api/fila/proximo', { method: 'POST' });
+    }
+
+    function marcarAtendido() {
+      fetch('/api/fila/atendido', { method: 'POST' });
+    }
+
+    fetch('/api/estado').then((r) => r.json()).then(renderizar);
     const sse = new EventSource('/api/eventos');
-    sse.onmessage = (e) => adicionarEvento(JSON.parse(e.data), true);
+    sse.onmessage = (e) => renderizar(JSON.parse(e.data));
   </script>
 </body>
 </html>
