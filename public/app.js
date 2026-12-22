@@ -273,3 +273,14 @@ fetch('/api/estado')
     }
   })
   .catch(() => {});
+
+  // Fecha a janela do Webphone ao carregar (deixa só o ícone azul no canto)
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      const widget = document.getElementById('widget');
+      if (widget && getComputedStyle(widget).display !== 'none') {
+        const btnFechar = widget.querySelector('button, .close, [onclick*="close"], [onclick*="toggle"]');
+        if (btnFechar) btnFechar.click();
+      }
+    }, 1500);
+  });

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=3" />
   <link rel="icon" href="Logo-NextFit-v2.webp" />
 </head>
 <body>
@@ -84,40 +84,7 @@
       </section>
     </aside>
 
-    <!-- 3. Contatos na Fila -->
-    <section class="content">
-      <div class="subtabs-bar">
-        <div class="pill-tabs">
-          <button type="button" class="tab active" data-filter="todos">Todos <span class="count" id="cnt-todos">0</span></button>
-          <button type="button" class="tab" data-filter="pendente">Pendentes <span class="count" id="cnt-pendente">0</span></button>
-          <button type="button" class="tab" data-filter="atendido">Atendidos <span class="count" id="cnt-atendido">0</span></button>
-          <button type="button" class="tab" data-filter="nao_atendeu">Não atendidos <span class="count" id="cnt-nao_atendeu">0</span></button>
-        </div>
-
-        <div class="subtabs-actions">
-          <input type="text" id="quickFilter" class="toolbar-input" placeholder="Filtrar nome ou telefone..." />
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th style="width:52px;">#</th>
-              <th>Nome</th>
-              <th>Telefone</th>
-              <th>Status</th>
-              <th>Detalhe</th>
-            </tr>
-          </thead>
-          <tbody id="tbodyContatos">
-            <tr><td colspan="5" class="empty">Nenhum contato carregado ainda. Envie uma planilha à esquerda para começar.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- 3. Contatos na Fila -->
+    <!-- 3. Contatos na Fila (ÚNICA CÓPIA) -->
     <section class="content">
       <div class="subtabs-bar">
         <div class="pill-tabs">
@@ -153,7 +120,7 @@
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 
   <!-- Webphone Sonax -->
   <script id="widget-script" src="https://webphone2.sonax.cloud/widget?data=f5a69265f3a299df3c8a4458c30ac476804a71ef0a8b4f305e7c4ab45a2e2b445df0e97f95d63360db93f3facd217f0c8430d07bba71fd69dd7bf90b59aac428ab812a7870c9e49e0e574a75ab13d60b03b92a269a1805bf7f4242401d45be02&dataClient=87561"></script>
