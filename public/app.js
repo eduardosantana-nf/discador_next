@@ -13,6 +13,11 @@ let analisandoAtendimento = false;
 let inicioDiscagemMs = 0;
 
 function desligarChamadaSonax() {
+  // finishCall é global do main.js do widget Sonax (desliga a activeCall)
+  if (typeof finishCall === 'function' && typeof activeCall !== 'undefined' && activeCall) {
+    finishCall();
+    return;
+  }
   // Tenta disparar evento de desligar ou clicar no botão vermelho dentro do widget
   window.dispatchEvent(new CustomEvent('sonax:hangup'));
   const activeBar = document.getElementById('active-call-minimized');
@@ -68,21 +73,12 @@ function cancelarTimer() {
   }
 }
 
-// Ao conectar, ouve o cliente (amd.js) antes de decidir entre atendido e caixa postal
-async function analisarAtendimento() {
-  const contato = contatos[indiceAtual];
-  if (analisandoAtendimento || !contato) return;
-  analisandoAtendimento = true;
-  contato.status = 'analisando';
-  contato.detalhe = 'Verificando caixa postal...';
-  renderizar();
+let escutaAtual = null;
 
-  const limiteMs = (Number($('limiteCaixaPostal')?.value) || 2.5) * 1000;
-  const { resultado, motivo } = await detectarCaixaPostal(limiteMs);
-  analisandoAtendimento = false;
-
-  // Operador marcou atendido ou pulou durante a análise
-  if (contatos[indiceAtual] !== contato || contato.status !== 'analisando') return;
+// Resultado do amd.js: chega durante "discando" (mensagem antes de atender) ou "analisando" (depois de atender)
+function decidirAtendimento(contato, { resultado, motivo }) {
+  // Operador marcou atendido, pulou ou a fila já seguiu
+  if (contatos[indiceAtual] !== contato || !['discando', 'analisando'].includes(contato.status)) return;
 
   if (resultado === 'CAIXA_POSTAL') {
     contato.status = 'nao_atendeu';
@@ -106,8 +102,12 @@ console.log = function (...args) {
 
   const texto = args.map((a) => String(a)).join(' ').toLowerCase();
   if (texto.includes('coonected start starttimer') || texto.includes('connected start starttimer')) {
-    if (rodando && indiceAtual >= 0 && contatos[indiceAtual]?.status === 'discando') {
-      analisarAtendimento();
+    const contato = contatos[indiceAtual];
+    if (rodando && contato?.status === 'discando') {
+      contato.status = 'analisando';
+      contato.detalhe = 'Verificando caixa postal...';
+      renderizar();
+      escutaAtual?.atendeu();
     }
   }
 };
@@ -176,6 +176,7 @@ function renderizar() {
 
 function discarProximo() {
   cancelarTimer();
+  escutaAtual?.parar();
   const proxIdx = contatos.findIndex((c, idx) => idx > indiceAtual && c.status === 'pendente');
 
   if (proxIdx === -1) {
@@ -197,6 +198,9 @@ function discarProximo() {
 
   inicioDiscagemMs = Date.now();
   discarPeloWebphone(contato.telefone);
+
+  const limiteMs = (Number($('limiteCaixaPostal')?.value) || 2.5) * 1000;
+  escutaAtual = ouvirChamada(limiteMs, (r) => decidirAtendimento(contato, r));
 
 }
 

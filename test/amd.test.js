@@ -15,3 +15,7 @@ assert.strictEqual(
 assert.strictEqual(classificarAmd(audio(['silencio', 2000]), 2500), null);
 assert.strictEqual(classificarAmd(audio(['fala', 1000]), 2500), null);
 console.log('amd ok');
+// antes de atender: toque de chamada (1s on / 4s off) não é caixa postal; mensagem da operadora é
+assert.strictEqual(classificarAmd(audio(['fala', 1000], ['silencio', 4000], ['fala', 1000]), 2500, true), null);
+assert.strictEqual(classificarAmd(audio(['fala', 1000], ['silencio', 4000], ['fala', 2600]), 2500, true), 'CAIXA_POSTAL');
+console.log('amd antes de atender ok');
