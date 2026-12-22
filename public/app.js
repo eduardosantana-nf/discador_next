@@ -69,10 +69,16 @@ function definirAudioWebphone(mutado) {
 }
 
 async function analisarComIA() {
-  if (!iaAtiva || !tabAudioStream || analisandoAtendimento) {
+  if (!iaAtiva || !tabAudioStream) {
     marcarAtendido(true);
+    if (contatos[indiceAtual]) {
+      contatos[indiceAtual].detalhe = 'Atendido (Detector IA desligado)';
+      renderizar();
+    }
     return;
   }
+
+  if (analisandoAtendimento) return;
 
   const contato = contatos[indiceAtual];
   if (!contato) return;
