@@ -5,7 +5,9 @@ const AMD_FRAME_MS = 50;
 const AMD_LIMIAR_FALA = 0.02; // RMS do áudio (0 a 1)
 const AMD_PAUSA_MAX_MS = 300; // pausa entre palavras que ainda conta como fala contínua
 const AMD_SILENCIO_HUMANO_MS = 700; // falou e calou isso tudo -> pessoa esperando resposta
-const AMD_MAX_CHAMANDO_MS = 60000;
+// Sem atendimento nesse tempo, desliga. A central da Sonax toca de novo no cliente ~25s depois se a chamada ficar aberta.
+const AMD_MAX_CHAMANDO_MS = 22000;
+const AMD_MAX_INICIO_MS = 5000; // webphone nem começou a discar
 
 // niveis: RMS de cada frame. Devolve 'HUMANO', 'CAIXA_POSTAL' ou null (indefinido).
 // soCaixaPostal: antes de atender o toque de chamada (1s on / 4s off) pareceria "alô" curto, então só vale a gravação.
@@ -35,81 +37,111 @@ function audioDoCliente() {
   return s && s.getAudioTracks().some((t) => t.readyState === 'live') ? s : null;
 }
 
-// Chamar logo após discar. aoDecidir({ resultado, motivo }) é chamado uma vez.
-// Devolve { atendeu(), parar() }: atendeu() quando o webphone conectar.
+// true entre o início da chamada no widget e o 'terminated' do SIP
+let chamadaViva = false;
+
+// Chamar logo após discar. aoDecidir({ resultado, motivo }) é chamado uma única vez, com resultado:
+// HUMANO, CAIXA_POSTAL, NAO_ATENDEU (tempo esgotado), ENCERRADA (desligou/recusou) ou NAO_DISCOU.
 function ouvirChamada(falaContinuaMs, aoDecidir) {
   const inicio = Date.now();
+  const janelaMs = Math.max(4000, falaContinuaMs + 1500);
+  const niveis = [];
+  const seg = (ms) => (ms / 1000).toFixed(1);
+  let sessao = null;
   let ctx = null;
   let analyser = null;
   let buf = null;
+  let semAudio = false;
   let atendeuEm = 0;
   let idxAtendeu = 0;
-  const niveis = [];
-  const janelaMs = Math.max(4000, falaContinuaMs + 1500);
-  const seg = (ms) => (ms / 1000).toFixed(1);
-  console.log("[AMD] escutando a chamada, aguardando áudio do cliente...");
+  let acabou = false;
+
+  // Worker porque o setInterval da página cai para 1x/s quando a aba fica em segundo plano
+  const urlRelogio = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${AMD_FRAME_MS})`]));
+  const relogio = new Worker(urlRelogio);
+  URL.revokeObjectURL(urlRelogio);
 
   const parar = () => {
-    clearInterval(id);
+    if (acabou) return;
+    acabou = true;
+    relogio.terminate();
     if (ctx) ctx.close();
   };
   const fim = (resultado, motivo) => {
+    if (acabou) return;
     parar();
-    console.log(`[AMD] ${resultado} - ${motivo}`);
+    // Um caractere a cada 0,25s: # som, . silêncio
+    const som = niveis.filter((_, i) => i % 5 === 0).map((r) => (r >= AMD_LIMIAR_FALA ? '#' : '.')).join('');
+    console.log(`[AMD] ${resultado} - ${motivo} | som: ${som || 'nenhum áudio recebido'}`);
     aoDecidir({ resultado, motivo });
   };
 
-  const id = setInterval(() => {
+  function acompanharSessao() {
+    // stack e activeCall são globais do main.js do widget; eventSession é nova a cada chamada
+    if (sessao || !window.activeCall || !window.stack?.eventSession) return;
+    sessao = window.stack.eventSession;
+    chamadaViva = true;
+    sessao.on('connected', () => {
+      if (atendeuEm) return;
+      atendeuEm = Date.now();
+      idxAtendeu = niveis.length;
+      if (!acabou) console.log(`[AMD] conectou em ${seg(atendeuEm - inicio)}s`);
+    });
+    sessao.on('terminated', () => {
+      chamadaViva = false;
+      fim('ENCERRADA', `encerrada em ${seg(Date.now() - inicio)}s`);
+    });
+  }
+
+  function medirVolume() {
+    if (semAudio) return;
     try {
       if (!analyser) {
         const stream = audioDoCliente();
-        if (!stream) {
-          if (atendeuEm && Date.now() - atendeuEm > 1000) fim('HUMANO', 'sem áudio do webphone');
-          else if (Date.now() - inicio > AMD_MAX_CHAMANDO_MS) parar();
-          return;
-        }
+        if (!stream) return;
         ctx = new AudioContext();
         ctx.resume();
-        analyser = ctx.createAnalyser();
-        analyser.fftSize = 1024;
-        ctx.createMediaStreamSource(stream).connect(analyser);
-        buf = new Float32Array(analyser.fftSize);
-        console.log(`[AMD] áudio do cliente capturado (${atendeuEm ? 'depois' : 'antes'} de atender)`);
+        const novo = ctx.createAnalyser();
+        novo.fftSize = 2048;
+        ctx.createMediaStreamSource(stream).connect(novo);
+        buf = new Float32Array(novo.fftSize);
+        analyser = novo;
       }
-
       analyser.getFloatTimeDomainData(buf);
       let soma = 0;
       for (const v of buf) soma += v * v;
-      const rms = Math.sqrt(soma / buf.length);
-      niveis.push(rms);
-
-      const fase = atendeuEm ? 'atendida' : 'chamando';
-      if (niveis.length % 5 === 0) console.log(`[AMD] ${fase} ${seg(Date.now() - inicio)}s rms=${rms.toFixed(3)}`);
-
-      if (!atendeuEm) {
-        if (classificarAmd(niveis, falaContinuaMs, true) === 'CAIXA_POSTAL') {
-          fim('CAIXA_POSTAL', `mensagem antes de atender, ${seg(Date.now() - inicio)}s`);
-        } else if (Date.now() - inicio > AMD_MAX_CHAMANDO_MS) {
-          parar();
-        }
-        return;
-      }
-
-      const r = classificarAmd(niveis.slice(idxAtendeu), falaContinuaMs);
-      const decorrido = Date.now() - atendeuEm;
-      if (r || decorrido >= janelaMs) fim(r || 'HUMANO', `detectado em ${seg(decorrido)}s`); // na dúvida não desliga
+      niveis.push(Math.sqrt(soma / buf.length));
     } catch (err) {
-      fim('HUMANO', `erro no detector: ${err.message}`);
+      semAudio = true;
+      console.warn('[AMD] sem leitura de áudio:', err.message);
     }
-  }, AMD_FRAME_MS);
+  }
 
-  return {
-    atendeu() {
-      atendeuEm = Date.now();
-      idxAtendeu = niveis.length;
-    },
-    parar
+  relogio.onmessage = () => {
+    if (acabou) return;
+    const decorrido = Date.now() - inicio;
+    acompanharSessao();
+    if (!sessao) {
+      if (decorrido > AMD_MAX_INICIO_MS) fim('NAO_DISCOU', 'webphone não iniciou a chamada');
+      return;
+    }
+    medirVolume();
+
+    if (!atendeuEm) {
+      if (classificarAmd(niveis, falaContinuaMs, true) === 'CAIXA_POSTAL') {
+        fim('CAIXA_POSTAL', `gravação antes de atender, ${seg(decorrido)}s`);
+      } else if (decorrido > AMD_MAX_CHAMANDO_MS) {
+        fim('NAO_ATENDEU', `sem resposta em ${seg(decorrido)}s`);
+      }
+      return;
+    }
+
+    const r = classificarAmd(niveis.slice(idxAtendeu), falaContinuaMs);
+    const atendida = Date.now() - atendeuEm;
+    if (r || atendida >= janelaMs) fim(r || 'HUMANO', `detectado em ${seg(atendida)}s`); // na dúvida não desliga
   };
+
+  return { parar };
 }
 
-if (typeof module !== 'undefined') module.exports = { classificarAmd, AMD_FRAME_MS };
+if (typeof module !== 'undefined') module.exports = { classificarAmd, ouvirChamada, AMD_FRAME_MS };

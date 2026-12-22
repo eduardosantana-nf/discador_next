@@ -1,28 +1,44 @@
 const $ = (id) => document.getElementById(id);
 
 let contatos = [];
-let inicioStatusChamandoMs = 0;
-let jaViuChamando = false;
 let indiceAtual = -1;
 let rodando = false;
 let timerProximo = null;
 let filtroAba = 'todos';
-let tabAudioStream = null;
-let iaAtiva = false;
-let analisandoAtendimento = false;
-let inicioDiscagemMs = 0;
 
 function desligarChamadaSonax() {
-  // finishCall é global do main.js do widget Sonax (desliga a activeCall)
-  if (typeof finishCall === 'function' && typeof activeCall !== 'undefined' && activeCall) {
-    finishCall();
-    return;
-  }
-  // Tenta disparar evento de desligar ou clicar no botão vermelho dentro do widget
-  window.dispatchEvent(new CustomEvent('sonax:hangup'));
-  const activeBar = document.getElementById('active-call-minimized');
-  const btnHangup = activeBar?.querySelector('button, .hangup, [onclick*="hang"], [onclick*="end"]');
-  if (btnHangup) btnHangup.click();
+  // finishCall e activeCall são globais do main.js do widget Sonax
+  if (window.activeCall && typeof finishCall === 'function') finishCall();
+}
+
+// Só disca o próximo depois que a chamada atual terminou de verdade
+function desligarEDiscarProximo() {
+  cancelarTimer();
+  escutaAtual?.parar();
+  const inicio = Date.now();
+  let livreDesde = 0;
+  const verificar = () => {
+    if (window.activeCall || chamadaViva) {
+      livreDesde = 0;
+      if (Date.now() - inicio > 6000) {
+        chamadaViva = false; // sem isso, uma queda de conexão travaria a fila para sempre
+        rodando = false;
+        setLog('O webphone não encerrou a chamada. Desligue no widget e inicie a fila de novo.');
+        showToast('Chamada não encerrou. Fila pausada.', 'error', 6000);
+        renderizar();
+        return;
+      }
+      desligarChamadaSonax();
+    } else {
+      livreDesde = livreDesde || Date.now();
+      if (Date.now() - livreDesde >= 1000) {
+        if (rodando) discarProximo();
+        return;
+      }
+    }
+    timerProximo = setTimeout(verificar, 200);
+  };
+  verificar();
 }
 
 function definirAudioWebphone(mutado) {
@@ -75,42 +91,38 @@ function cancelarTimer() {
 
 let escutaAtual = null;
 
-// Resultado do amd.js: chega durante "discando" (mensagem antes de atender) ou "analisando" (depois de atender)
+// Resultado do amd.js para a chamada atual
 function decidirAtendimento(contato, { resultado, motivo }) {
   // Operador marcou atendido, pulou ou a fila já seguiu
-  if (contatos[indiceAtual] !== contato || !['discando', 'analisando'].includes(contato.status)) return;
+  if (contatos[indiceAtual] !== contato || contato.status !== 'discando') return;
 
-  if (resultado === 'CAIXA_POSTAL') {
-    contato.status = 'nao_atendeu';
-    contato.detalhe = `Caixa postal (${motivo})`;
-    setLog(`Caixa postal em ${contato.nome}. Pulando...`);
-    showToast(`Caixa postal descartada: ${contato.nome}`, 'warning');
-    desligarChamadaSonax();
-    renderizar();
-    if (rodando) setTimeout(discarProximo, 800);
-  } else {
+  if (resultado === 'HUMANO') {
     marcarAtendido(true);
     contato.detalhe = `Atendido (${motivo})`;
     renderizar();
+    return;
   }
+
+  if (resultado === 'NAO_DISCOU') {
+    // Não chegou a ligar: devolve o contato para a fila em vez de queimar a lista
+    contato.status = 'pendente';
+    contato.detalhe = 'Webphone não discou, aguardando na fila';
+    indiceAtual--;
+    rodando = false;
+    setLog('O webphone não iniciou a chamada. Fila pausada.');
+    showToast('Webphone não discou. Confira a conexão e inicie a fila de novo.', 'error', 6000);
+    renderizar();
+    return;
+  }
+
+  const rotulo = resultado === 'CAIXA_POSTAL' ? 'Caixa postal' : 'Não atendeu';
+  contato.status = 'nao_atendeu';
+  contato.detalhe = `${rotulo} (${motivo})`;
+  setLog(`${rotulo}: ${contato.nome}.`);
+  showToast(`${rotulo}: ${contato.nome}`, 'warning');
+  renderizar();
+  desligarEDiscarProximo();
 }
-
-// Intercepta o log nativo do Webphone Sonax quando o cliente atende a chamada
-const originalConsoleLog = console.log.bind(console);
-console.log = function (...args) {
-  originalConsoleLog(...args);
-
-  const texto = args.map((a) => String(a)).join(' ').toLowerCase();
-  if (texto.includes('coonected start starttimer') || texto.includes('connected start starttimer')) {
-    const contato = contatos[indiceAtual];
-    if (rodando && contato?.status === 'discando') {
-      contato.status = 'analisando';
-      contato.detalhe = 'Verificando caixa postal...';
-      renderizar();
-      escutaAtual?.atendeu();
-    }
-  }
-};
 
 // Permissão de microfone
 navigator.mediaDevices.getUserMedia({ audio: true })
@@ -196,12 +208,13 @@ function discarProximo() {
 
   definirAudioWebphone(true);
 
-  inicioDiscagemMs = Date.now();
+  // Marca de chamada ativa que sobra no widget se a página recarregar no meio da ligação e trava a discagem
+  if (!window.activeCall) localStorage.removeItem('webphone-incall');
   discarPeloWebphone(contato.telefone);
 
-  const limiteMs = (Number($('limiteCaixaPostal')?.value) || 2.5) * 1000;
+  // Mínimo de 1,5s: o toque de chamada dura 1s e não pode passar por gravação
+  const limiteMs = Math.max(1.5, Number($('limiteCaixaPostal')?.value) || 2.5) * 1000;
   escutaAtual = ouvirChamada(limiteMs, (r) => decidirAtendimento(contato, r));
-
 }
 
 window.iniciarFila = function () {
@@ -210,7 +223,8 @@ window.iniciarFila = function () {
     return setLog('Suba uma planilha primeiro.');
   }
   rodando = true;
-  discarProximo();
+  if (contatos[indiceAtual]?.status === 'discando') return renderizar(); // retoma sem ligar por cima
+  desligarEDiscarProximo();
 };
 
 window.pausarFila = function () {
@@ -224,7 +238,7 @@ window.pularProximo = function () {
   if (!contatos.length) return;
   cancelarTimer();
   const atual = contatos[indiceAtual];
-  if (atual && (atual.status === 'discando' || atual.status === 'atendido' || atual.status === 'analisando')) {
+  if (atual && (atual.status === 'discando' || atual.status === 'atendido')) {
     if (atual.status === 'atendido') {
       atual.status = 'nao_atendeu';
       atual.detalhe = 'Caixa postal / Pulado';
@@ -235,12 +249,13 @@ window.pularProximo = function () {
   }
   rodando = true;
   renderizar();
-  discarProximo();
+  desligarEDiscarProximo();
 };
 
 window.marcarAtendido = function (automatico = false) {
   if (indiceAtual < 0 || !contatos[indiceAtual]) return;
   cancelarTimer();
+  escutaAtual?.parar();
   rodando = false;
   definirAudioWebphone(false);
   const contato = contatos[indiceAtual];

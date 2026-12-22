@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/amd.test.js"
+    "test": "node test/amd.test.js && node test/fila.test.js"
   },
   "dependencies": {
     "dotenv": "^16.4.5",
