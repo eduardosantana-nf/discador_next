@@ -28,20 +28,11 @@ function classificarAmd(niveis, falaContinuaMs, soCaixaPostal = false) {
   return null;
 }
 
-let streamRemotoWebphone = null;
-
-if (typeof window !== 'undefined' && window.RTCPeerConnection) {
-  // Precisa carregar antes do widget Sonax para pegar o áudio que chega do cliente
-  const PCOriginal = window.RTCPeerConnection;
-  window.RTCPeerConnection = class extends PCOriginal {
-    constructor(...args) {
-      super(...args);
-      streamRemotoWebphone = null; // chamada nova: não reaproveita o áudio da anterior
-      this.addEventListener('track', (e) => {
-        if (e.track.kind === 'audio') streamRemotoWebphone = e.streams[0] || new MediaStream([e.track]);
-      });
-    }
-  };
+// O SIPml do widget Sonax põe o áudio do cliente no <audio id="audio_remote">.
+// Track encerrada = sobra da chamada anterior.
+function audioDoCliente() {
+  const s = document.getElementById('audio_remote')?.srcObject;
+  return s && s.getAudioTracks().some((t) => t.readyState === 'live') ? s : null;
 }
 
 // Chamar logo após discar. aoDecidir({ resultado, motivo }) é chamado uma vez.
@@ -56,6 +47,7 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
   const niveis = [];
   const janelaMs = Math.max(4000, falaContinuaMs + 1500);
   const seg = (ms) => (ms / 1000).toFixed(1);
+  console.log("[AMD] escutando a chamada, aguardando áudio do cliente...");
 
   const parar = () => {
     clearInterval(id);
@@ -70,7 +62,8 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
   const id = setInterval(() => {
     try {
       if (!analyser) {
-        if (!streamRemotoWebphone) {
+        const stream = audioDoCliente();
+        if (!stream) {
           if (atendeuEm && Date.now() - atendeuEm > 1000) fim('HUMANO', 'sem áudio do webphone');
           else if (Date.now() - inicio > AMD_MAX_CHAMANDO_MS) parar();
           return;
@@ -79,7 +72,7 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
         ctx.resume();
         analyser = ctx.createAnalyser();
         analyser.fftSize = 1024;
-        ctx.createMediaStreamSource(streamRemotoWebphone).connect(analyser);
+        ctx.createMediaStreamSource(stream).connect(analyser);
         buf = new Float32Array(analyser.fftSize);
         console.log(`[AMD] áudio do cliente capturado (${atendeuEm ? 'depois' : 'antes'} de atender)`);
       }
