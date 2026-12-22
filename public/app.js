@@ -274,13 +274,14 @@ fetch('/api/estado')
   })
   .catch(() => {});
 
-  // Fecha a janela do Webphone ao carregar (deixa só o ícone azul no canto)
+  // Garante que o popup do Webphone Sonax comece fechado (mostrando só a nuvem azul)
   window.addEventListener('load', () => {
-    setTimeout(() => {
-      const widget = document.getElementById('widget');
-      if (widget && getComputedStyle(widget).display !== 'none') {
-        const btnFechar = widget.querySelector('button, .close, [onclick*="close"], [onclick*="toggle"]');
-        if (btnFechar) btnFechar.click();
+    const fecharWidget = () => {
+      const w = document.getElementById('widget');
+      if (w) {
+        w.style.display = 'none';
       }
-    }, 1500);
+    };
+    setTimeout(fecharWidget, 600);
+    setTimeout(fecharWidget, 1500);
   });
