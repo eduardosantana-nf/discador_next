@@ -407,6 +407,7 @@ app.get('/api/eventos', (req, res) => {
 });
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
 // Recebe ~3,5s de áudio da aba e classifica com Gemini se é humano ou caixa postal
 app.post('/api/analisar-atendimento', upload.single('audio'), async (req, res) => {
@@ -426,7 +427,7 @@ app.post('/api/analisar-atendimento', upload.single('audio'), async (req, res) =
       'Responda APENAS com uma única palavra: CAIXA_POSTAL se for gravação de operadora, secretária eletrônica, ' +
       'mensagem de número ocupado/indisponível/desligado ou sinal/beep; ou HUMANO se for uma pessoa real falando (ex: "alô", "oi", "bom dia") ou silêncio aguardando alguém falar.';
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
 
     const response = await fetch(url, {
       method: 'POST',
