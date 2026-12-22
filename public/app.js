@@ -68,6 +68,37 @@ function cancelarTimer() {
   }
 }
 
+// Ao conectar, ouve o cliente (amd.js) antes de decidir entre atendido e caixa postal
+async function analisarAtendimento() {
+  const contato = contatos[indiceAtual];
+  if (analisandoAtendimento || !contato) return;
+  analisandoAtendimento = true;
+  contato.status = 'analisando';
+  contato.detalhe = 'Verificando caixa postal...';
+  renderizar();
+
+  const limiteMs = (Number($('limiteCaixaPostal')?.value) || 2.5) * 1000;
+  const { resultado, motivo } = await detectarCaixaPostal(limiteMs);
+  analisandoAtendimento = false;
+
+  // Operador marcou atendido ou pulou durante a análise
+  if (contatos[indiceAtual] !== contato || contato.status !== 'analisando') return;
+
+  if (resultado === 'CAIXA_POSTAL') {
+    contato.status = 'nao_atendeu';
+    contato.detalhe = `Caixa postal (${motivo})`;
+    setLog(`Caixa postal em ${contato.nome}. Pulando...`);
+    showToast(`Caixa postal descartada: ${contato.nome}`, 'warning');
+    desligarChamadaSonax();
+    renderizar();
+    if (rodando) setTimeout(discarProximo, 800);
+  } else {
+    marcarAtendido(true);
+    contato.detalhe = `Atendido (${motivo})`;
+    renderizar();
+  }
+}
+
 // Intercepta o log nativo do Webphone Sonax quando o cliente atende a chamada
 const originalConsoleLog = console.log.bind(console);
 console.log = function (...args) {
@@ -76,7 +107,7 @@ console.log = function (...args) {
   const texto = args.map((a) => String(a)).join(' ').toLowerCase();
   if (texto.includes('coonected start starttimer') || texto.includes('connected start starttimer')) {
     if (rodando && indiceAtual >= 0 && contatos[indiceAtual]?.status === 'discando') {
-      marcarAtendido(true);
+      analisarAtendimento();
     }
   }
 };
