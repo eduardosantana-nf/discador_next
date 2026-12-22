@@ -288,15 +288,6 @@ function discarProximo() {
 
   discarPeloWebphone(contato.telefone);
 
-  const tempoSeg = Number($('tempo').value) || 25;
-  timerProximo = setTimeout(() => {
-    if (rodando && contato.status === 'discando') {
-      contato.status = 'nao_atendeu';
-      contato.detalhe = `Sem resposta em ${tempoSeg}s`;
-      renderizar();
-      discarProximo();
-    }
-  }, tempoSeg * 1000);
 }
 
 window.iniciarFila = function () {
