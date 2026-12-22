@@ -30,6 +30,17 @@ function classificarAmd(niveis, falaContinuaMs, soCaixaPostal = false) {
   return null;
 }
 
+// O toque de chamada tem 4s de intervalo. Som que volta bem antes disso é o bipe da caixa postal.
+function temBipeForaDoToque(niveis) {
+  let silencio = Infinity;
+  for (const rms of niveis) {
+    if (rms < AMD_LIMIAR_FALA) silencio += AMD_FRAME_MS;
+    else if (silencio > AMD_PAUSA_MAX_MS && silencio < 2000) return true;
+    else silencio = 0;
+  }
+  return false;
+}
+
 // O SIPml do widget Sonax põe o áudio do cliente no <audio id="audio_remote">.
 // Track encerrada = sobra da chamada anterior.
 function audioDoCliente() {
@@ -39,6 +50,34 @@ function audioDoCliente() {
 
 // true entre o início da chamada no widget e o 'terminated' do SIP
 let chamadaViva = false;
+
+// Repete o CANCEL de uma chamada que ainda não foi atendida (API interna do SIPml, usado pelo widget)
+function reenviarCancelamento() {
+  const pilha = window.stack;
+  const dialogo = pilha?.oSipStack?.o_stack?.o_layer_dialog?.find_by_ss(pilha.callSession?.o_session);
+  if (dialogo && dialogo.e_state !== tsip_dialog_state_e.ESTABLISHED) dialogo.send_cancel();
+}
+
+// Registra no console só o andamento da chamada: método ou resposta, sem número nem credencial
+if (typeof WebSocket !== 'undefined') {
+  const enviar = WebSocket.prototype.send;
+  const acompanhados = new WeakSet();
+  const registrar = (seta, dados) => {
+    if (typeof dados !== 'string') return;
+    const metodo = dados.match(/^CSeq:\s*\d+\s+(INVITE|CANCEL|BYE)/im)?.[1];
+    if (!metodo) return;
+    const resposta = dados.match(/^SIP\/2\.0 (\d{3}[^\r\n]*)/)?.[1];
+    console.log(`[SIP] ${seta} ${resposta ? `${resposta} (${metodo})` : metodo}`);
+  };
+  WebSocket.prototype.send = function (dados) {
+    if (!acompanhados.has(this)) {
+      acompanhados.add(this);
+      this.addEventListener('message', (e) => registrar('<-', e.data));
+    }
+    registrar('->', dados);
+    return enviar.call(this, dados);
+  };
+}
 
 // Chamar logo após discar. aoDecidir({ resultado, motivo }) é chamado uma única vez, com resultado:
 // HUMANO, CAIXA_POSTAL, NAO_ATENDEU (tempo esgotado), ENCERRADA (desligou/recusou) ou NAO_DISCOU.
@@ -136,9 +175,13 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
       return;
     }
 
-    const r = classificarAmd(niveis.slice(idxAtendeu), falaContinuaMs);
+    const depois = niveis.slice(idxAtendeu);
+    const r = classificarAmd(depois, falaContinuaMs);
     const atendida = Date.now() - atendeuEm;
-    if (r || atendida >= janelaMs) fim(r || 'HUMANO', `detectado em ${seg(atendida)}s`); // na dúvida não desliga
+    const mudo = depois.length > 0 && depois.every((rms) => rms < AMD_LIMIAR_FALA);
+    if (!r && atendida >= janelaMs && mudo && temBipeForaDoToque(niveis.slice(0, idxAtendeu))) {
+      fim('CAIXA_POSTAL', `bipe e silêncio, ${seg(atendida)}s`);
+    } else if (r || atendida >= janelaMs) fim(r || 'HUMANO', `detectado em ${seg(atendida)}s`); // na dúvida não desliga
   };
 
   return { parar };

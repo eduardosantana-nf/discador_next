@@ -143,6 +143,15 @@ r = simular({ contatos: ['1'], duracaoMs: 60000, roteiro: (t) => ({ som: t > 820
 assert.match(r.contatos[0].detalhe, /^Caixa postal/);
 assert.deepStrictEqual(status(r), ['nao_atendeu']);
 
+// Log real de 22/12 (caixa postal que só dá bipe): toques em 9,7s e 14,7s, bipe em 17s, conecta em 19,2s e fica muda
+const toques = (t) => entre(t, 9700, 10700) || entre(t, 14700, 15700);
+r = simular({ contatos: ['1'], duracaoMs: 60000, roteiro: (t) => ({ som: toques(t) || entre(t, 17000, 18000), evento: t > 19200 ? 'connected' : null }) });
+assert.match(r.contatos[0].detalhe, /^Caixa postal \(bipe/);
+
+// Atendeu e demorou a falar, sem bipe antes: na dúvida é pessoa
+r = simular({ contatos: ['1'], duracaoMs: 60000, roteiro: (t) => ({ som: toques(t), evento: t > 17000 ? 'connected' : null }) });
+assert.deepStrictEqual(status(r), ['atendido']);
+
 // Pessoa: "alô?" e silêncio. Fila pausa e a chamada segue de pé além do limite de toque
 r = simular({ contatos: ['1', '2'], duracaoMs: 60000, roteiro: (t) => ({ som: entre(t, 8300, 8900), evento: t > 8000 ? 'connected' : null }) });
 assert.deepStrictEqual(status(r), ['atendido', 'pendente']);

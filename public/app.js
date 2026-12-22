@@ -6,21 +6,28 @@ let rodando = false;
 let timerProximo = null;
 let filtroAba = 'todos';
 
+let ultimoCancelamentoMs = 0;
+
 function desligarChamadaSonax() {
+  if (Date.now() - ultimoCancelamentoMs < 2000) return;
+  ultimoCancelamentoMs = Date.now();
   // finishCall e activeCall são globais do main.js do widget Sonax
   if (window.activeCall && typeof finishCall === 'function') finishCall();
+  // O widget só cancela uma vez e esquece a chamada, mas a central pode seguir para outra tentativa
+  else reenviarCancelamento();
 }
 
 // Só disca o próximo depois que a chamada atual terminou de verdade
 function desligarEDiscarProximo() {
   cancelarTimer();
+  ultimoCancelamentoMs = 0;
   escutaAtual?.parar();
   const inicio = Date.now();
   let livreDesde = 0;
   const verificar = () => {
     if (window.activeCall || chamadaViva) {
       livreDesde = 0;
-      if (Date.now() - inicio > 6000) {
+      if (Date.now() - inicio > 30000) {
         chamadaViva = false; // sem isso, uma queda de conexão travaria a fila para sempre
         rodando = false;
         setLog('O webphone não encerrou a chamada. Desligue no widget e inicie a fila de novo.');
