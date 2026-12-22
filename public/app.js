@@ -24,7 +24,10 @@ window.ativarDetectorIA = async function () {
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: true,
-      audio: true
+      audio: true,
+      preferCurrentTab: true, // Abre já na aba do Discador
+      selfBrowserSurface: 'include',
+      systemAudio: 'exclude'
     });
 
     const audioTracks = stream.getAudioTracks();
@@ -59,7 +62,14 @@ function desligarChamadaSonax() {
   if (btnHangup) btnHangup.click();
 }
 
+function definirAudioWebphone(mutado) {
+  document.querySelectorAll('audio, video').forEach((el) => {
+    el.muted = mutado;
+  });
+}
+
 async function analisarComIA() {
+  definirAudioWebphone(false);
   if (!iaAtiva || !tabAudioStream || analisandoAtendimento) {
     marcarAtendido(true);
     return;
@@ -105,6 +115,7 @@ async function analisarComIA() {
       setLog(`Caixa postal detectada em ${contato.nome}. Pulando...`);
       showToast(`Caixa postal pulada: ${contato.nome}`, 'warning');
       desligarChamadaSonax();
+      definirAudioWebphone(true);
       rodando = true;
       renderizar();
       setTimeout(() => discarProximo(), 800);
@@ -255,6 +266,8 @@ function discarProximo() {
   setLog(`Discando para ${contato.nome} (${contato.telefone})...`);
   renderizar();
 
+  definirAudioWebphone(true);
+
   discarPeloWebphone(contato.telefone);
 
   const tempoSeg = Number($('tempo').value) || 25;
@@ -306,6 +319,7 @@ window.marcarAtendido = function (automatico = false) {
   if (indiceAtual < 0 || !contatos[indiceAtual]) return;
   cancelarTimer();
   rodando = false;
+  definirAudioWebphone(false);
   const contato = contatos[indiceAtual];
   contato.status = 'atendido';
   contato.detalhe = automatico ? 'Atendido (detectado automaticamente)' : 'Atendido (manual)';
