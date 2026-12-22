@@ -8,51 +8,34 @@ let filtroAba = 'todos';
 let tabAudioStream = null;
 let iaAtiva = false;
 let analisandoAtendimento = false;
+let inicioDiscagemMs = 0;
 
-window.ativarDetectorIA = async function () {
-  const btn = $('btnDetectorIA');
+function classificarPorTempo() {
+  const contato = contatos[indiceAtual];
+  if (!contato) return;
 
-  if (iaAtiva && tabAudioStream) {
-    tabAudioStream.getTracks().forEach((t) => t.stop());
-    tabAudioStream = null;
-    iaAtiva = false;
-    btn.textContent = 'Ativar Detector IA (Caixa Postal)';
-    showToast('Detector IA desativado.', 'info');
-    return;
+  const decorridoMs = Date.now() - inicioDiscagemMs;
+  const decorridoSeg = (decorridoMs / 1000).toFixed(2);
+  const limiteSeg = Number($('limiteCaixaPostal')?.value) || 2.0;
+
+  if (decorridoMs > limiteSeg * 1000) {
+    // Passou do limite -> Caixa Postal
+    contato.status = 'nao_atendeu';
+    contato.detalhe = `Caixa postal (delay ${decorridoSeg}s)`;
+    setLog(`Caixa postal detectada (${decorridoSeg}s) em ${contato.nome}. Pulando...`);
+    showToast(`Caixa postal (${decorridoSeg}s): ${contato.nome}`, 'warning');
+    desligarChamadaSonax();
+    definirAudioWebphone(true);
+    rodando = true;
+    renderizar();
+    setTimeout(() => discarProximo(), 800);
+  } else {
+    // Conectou rápido -> Humano
+    marcarAtendido(true);
+    contato.detalhe = `Atendido (${decorridoSeg}s)`;
+    renderizar();
   }
-
-  try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: true,
-      audio: true,
-      preferCurrentTab: true, // Abre já na aba do Discador
-      selfBrowserSurface: 'include',
-      systemAudio: 'exclude'
-    });
-
-    const audioTracks = stream.getAudioTracks();
-    if (!audioTracks.length) {
-      stream.getTracks().forEach((t) => t.stop());
-      showToast('Marque a opção "Compartilhar áudio da aba" ao selecionar.', 'warning', 5000);
-      return;
-    }
-
-    // Não precisamos do vídeo, só do áudio
-    stream.getVideoTracks().forEach((t) => t.stop());
-    tabAudioStream = new MediaStream(audioTracks);
-    iaAtiva = true;
-    btn.textContent = 'Detector IA: ATIVO ✓';
-    showToast('Detector de Caixa Postal ativado!', 'success');
-
-    audioTracks[0].addEventListener('ended', () => {
-      iaAtiva = false;
-      tabAudioStream = null;
-      btn.textContent = 'Ativar Detector IA (Caixa Postal)';
-    });
-  } catch (err) {
-    showToast('Permissão de áudio da aba cancelada.', 'warning');
-  }
-};
+}
 
 function desligarChamadaSonax() {
   // Tenta disparar evento de desligar ou clicar no botão vermelho dentro do widget
@@ -66,85 +49,6 @@ function definirAudioWebphone(mutado) {
   document.querySelectorAll('audio, video').forEach((el) => {
     el.muted = mutado;
   });
-}
-
-async function analisarComIA() {
-  if (!iaAtiva || !tabAudioStream) {
-    marcarAtendido(true);
-    if (contatos[indiceAtual]) {
-      contatos[indiceAtual].detalhe = 'Atendido (Detector IA desligado)';
-      renderizar();
-    }
-    return;
-  }
-
-  if (analisandoAtendimento) return;
-
-  const contato = contatos[indiceAtual];
-  if (!contato) return;
-
-  analisandoAtendimento = true;
-  cancelarTimer();
-  definirAudioWebphone(false); // Libera o áudio para a IA ouvir a operadora
-  contato.status = 'analisando';
-  contato.detalhe = 'Aguardando áudio para análise IA...';
-  setLog(`Analisando áudio de ${contato.nome} com IA...`);
-  renderizar();
-
-  try {
-    // Aguarda 1s após conectar para pegar a frase da operadora desde o começo
-    await new Promise((r) => setTimeout(r, 1000));
-
-    contato.detalhe = 'Ouvindo 4,5s com IA...';
-    renderizar();
-
-    const chunks = [];
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : 'audio/webm';
-    const recorder = new MediaRecorder(tabAudioStream, { mimeType });
-
-    const audioBlob = await new Promise((resolve) => {
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunks.push(e.data);
-      };
-      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
-      recorder.start();
-      setTimeout(() => {
-        if (recorder.state !== 'inactive') recorder.stop();
-      }, 4500);
-    });
-
-    const formData = new FormData();
-    formData.append('audio', audioBlob, 'atendimento.webm');
-
-    const res = await fetch('/api/analisar-atendimento', { method: 'POST', body: formData });
-    const data = await res.json();
-
-    console.log('[Resultado IA na tela]:', data);
-
-    if (data.resultado === 'CAIXA_POSTAL') {
-      contato.status = 'nao_atendeu';
-      contato.detalhe = 'Caixa postal (detectada por IA)';
-      setLog(`Caixa postal detectada em ${contato.nome}. Pulando...`);
-      showToast(`Caixa postal pulada: ${contato.nome}`, 'warning');
-      desligarChamadaSonax();
-      definirAudioWebphone(true);
-      rodando = true;
-      renderizar();
-      setTimeout(() => discarProximo(), 800);
-    } else {
-      marcarAtendido(true);
-      const info = data.bruto || data.motivo || 'sem retorno';
-      contato.detalhe = `Atendido (IA: ${info})`;
-      renderizar();
-    }
-  } catch (err) {
-    console.error('Erro ao analisar áudio com IA:', err);
-    marcarAtendido(true);
-  } finally {
-    analisandoAtendimento = false;
-  }
 }
 
 function escapeHtml(str) {
@@ -197,7 +101,7 @@ console.log = function (...args) {
   const texto = args.map((a) => String(a)).join(' ').toLowerCase();
   if (texto.includes('coonected start starttimer') || texto.includes('connected start starttimer')) {
     if (rodando && indiceAtual >= 0 && contatos[indiceAtual]?.status === 'discando') {
-      analisarComIA();
+      classificarPorTempo();
     }
   }
 };
@@ -285,6 +189,7 @@ function discarProximo() {
 
   definirAudioWebphone(true);
 
+  inicioDiscagemMs = Date.now();
   discarPeloWebphone(contato.telefone);
 
 }
