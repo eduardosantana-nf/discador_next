@@ -135,10 +135,9 @@ async function analisarComIA() {
       setTimeout(() => discarProximo(), 800);
     } else {
       marcarAtendido(true);
-      if (data.motivo) {
-        contato.detalhe = `Atendido (IA fallback: ${data.motivo})`;
-        renderizar();
-      }
+      const info = data.bruto || data.motivo || 'sem retorno';
+      contato.detalhe = `Atendido (IA: ${info})`;
+      renderizar();
     }
   } catch (err) {
     console.error('Erro ao analisar áudio com IA:', err);

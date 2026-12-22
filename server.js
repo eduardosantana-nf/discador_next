@@ -423,13 +423,9 @@ app.post('/api/analisar-atendimento', upload.single('audio'), async (req, res) =
     const mimeType = req.file.mimetype || 'audio/webm';
 
     const prompt =
-      'Você é um detector de caixa postal telefônica no Brasil. ' +
-      'Ouça o áudio com atenção e responda APENAS com uma única palavra: ' +
-      'CAIXA_POSTAL ou HUMANO.\n\n' +
-      'Regras OBRIGATÓRIAS:\n' +
-      '- Responda CAIXA_POSTAL SOMENTE se ouvir claramente uma gravação de operadora ou secretária eletrônica ' +
-      '(ex: "sua chamada foi encaminhada para a caixa de mensagens", "vamos entregar seu recado", "deixe seu recado", "após o sinal", "número ocupado", "indisponível", "fora de área", ou um beep longo de gravação).\n' +
-      '- Responda HUMANO em TODOS os outros casos: pessoa dizendo "alô", "oi", "bom dia", "quem fala?", voz humana natural, ruído de fundo, áudio baixo, ou silêncio.';
+      'Ouça os primeiros segundos desta ligação telefônica no Brasil.\n' +
+      'Primeiro, transcreva exatamente o que foi dito em uma linha.\n' +
+      'Na linha seguinte, responda APENAS: CAIXA_POSTAL (se for gravação de operadora, "vamos entregar seu recado", "deixe seu recado", "caixa de mensagens", "após o sinal", ocupado/indisponível ou beep) ou HUMANO (qualquer voz natural como "alô", "oi", "bom dia" ou silêncio).';
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
 
@@ -452,7 +448,7 @@ app.post('/api/analisar-atendimento', upload.single('audio'), async (req, res) =
         ],
         generationConfig: {
           temperature: 0,
-          maxOutputTokens: 20
+          maxOutputTokens: 60
         }
       })
     });
@@ -469,11 +465,20 @@ app.post('/api/analisar-atendimento', upload.single('audio'), async (req, res) =
       .toUpperCase();
 
     console.log('[IA Atendimento] ->', resposta);
-    // Só derruba se a resposta for explicitamente CAIXA_POSTAL
-    const ehCaixaPostal = resposta === 'CAIXA_POSTAL' || resposta.startsWith('CAIXA_POSTAL');
-    res.json({ resultado: ehCaixaPostal ? 'CAIXA_POSTAL' : 'HUMANO', bruto: resposta });
+    const ehCaixaPostal =
+      resposta.includes('CAIXA_POSTAL') ||
+      resposta.includes('CAIXA DE MENSAG') ||
+      resposta.includes('VAMOS ENTREGAR SEU RECADO') ||
+      resposta.includes('DEIXE SEU RECADO') ||
+      resposta.includes('APÓS O SINAL') ||
+      resposta.includes('APOS O SINAL');
+
+    res.json({
+      resultado: ehCaixaPostal ? 'CAIXA_POSTAL' : 'HUMANO',
+      bruto: resposta.replace(/\s+/g, ' ').slice(0, 80)
+    });
   } catch (err) {
-    console.error('[IA Atendimento Exceção]:', err.message);
+    console.error('[IA Atendimento Erro]:', err);
     res.json({ resultado: 'HUMANO', motivo: err.message });
   }
 });
