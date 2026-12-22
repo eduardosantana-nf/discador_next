@@ -16,7 +16,7 @@ const upload = multer({ storage: multer.memoryStorage() });
 // Variáveis de ambiente no Render
 const SONAX_QUEUE2CALL_URL =
   process.env.SONAX_QUEUE2CALL_URL || 'https://api.sonax.net.br/sonax-queue2call.php';
-const SONAX_ID_FILA = process.env.SONAX_ID_FILA || '715881';
+const SONAX_ID_FILA = process.env.SONAX_ID_FILA || '1054157';
 const SONAX_ID_CLIENTE = process.env.SONAX_ID_CLIENTE || '';
 const SONAX_TOKEN = process.env.SONAX_TOKEN || '';
 const SONAX_SENHA = process.env.SONAX_SENHA || '';
