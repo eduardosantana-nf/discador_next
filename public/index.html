@@ -3,281 +3,124 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Discador Sequencial - Sonax Webphone</title>
-  <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: #f4f6f8; color: #1f2937; margin: 0; padding: 24px; }
-    .container { max-width: 980px; margin: 0 auto; display: grid; gap: 18px; }
-    .card { background: #fff; border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-    h1 { margin: 0 0 6px; font-size: 22px; }
-    h2 { margin: 0 0 12px; font-size: 16px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
-    input[type="text"], input[type="number"], input[type="file"] {
-      width: 100%; padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 6px; margin-bottom: 12px;
-    }
-    .botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-    button {
-      border: none; padding: 10px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; color: #fff;
-    }
-    .btn-verde { background: #10b981; }
-    .btn-azul { background: #3b82f6; }
-    .btn-amarelo { background: #f59e0b; }
-    .btn-vermelho { background: #ef4444; }
-    .btn-roxo { background: #8b5cf6; }
-    .status-bar {
-      margin-top: 12px; padding: 10px 12px; border-radius: 6px;
-      background: #f3f4f6; font-size: 14px; font-weight: 500;
-    }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
-    tr.ativo { background: #eff6ff; font-weight: 600; }
-    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-    .pendente { background: #e5e7eb; color: #374151; }
-    .discando { background: #dbeafe; color: #1d4ed8; }
-    .atendido { background: #d1fae5; color: #065f46; }
-    .nao_atendeu, .pulado { background: #fef3c7; color: #92400e; }
-    .erro, .ignorado { background: #fee2e2; color: #991b1b; }
-    .dica { margin: 8px 0 0; font-size: 12px; color: #6b7280; }
-  </style>
+  <title>Next Fit — Discador Sequencial Sonax</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="Logo-NextFit-v2.webp" />
 </head>
 <body>
-  <div class="container">
-    <div class="card">
-      <h1>Discador Sequencial — Sonax Webphone</h1>
-      <p style="margin:0; font-size:14px; color:#6b7280;">
-        Discagem direta pelo navegador (sem MicroSIP e sem tocar o ramal antes).
-      </p>
-    </div>
-
-    <div class="card">
-      <h2>1. Subir Planilha</h2>
-      <form id="formImportar">
-        <input type="file" id="planilha" accept=".xlsx,.xls,.csv" required />
-        <button type="submit" class="btn-azul">Carregar Fila</button>
-      </form>
-    </div>
-
-    <div class="card">
-      <h2>2. Controle da Fila</h2>
-      <div class="grid-2">
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <div class="brand-mark">
+          <img src="Logo-NextFit-v2.webp" alt="Next Fit" />
+        </div>
         <div>
+          <h1>Discador Sequencial</h1>
+          <span>Sonax Webphone • Retenção &amp; Cobrança</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="auth-pill connected" id="micPill" title="Status do microfone">
+        <span class="dot" id="micDot"></span>
+        <span id="micLabel">Microfone</span>
+      </div>
+      <div class="badge idle" id="queueStateBadge">Aguardando</div>
+    </div>
+  </header>
+
+  <main class="layout-operacao">
+    <aside class="sidebar">
+      <!-- 1. Subir Planilha -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>1. Subir Planilha</h2>
+          <span class="sub">CSV / XLSX</span>
+        </div>
+
+        <form id="formImportar">
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="planilha" accept=".xlsx,.xls,.csv" hidden />
+            <strong id="fileNameLabel">Selecionar CSV ou XLSX</strong>
+            <span>Clique para escolher o arquivo do computador</span>
+          </label>
+          <button type="submit" class="btn-primary" id="btnCarregar">Carregar Fila</button>
+        </form>
+      </section>
+
+      <!-- 2. Controle da Fila -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>2. Controle da Fila</h2>
+          <span class="sub mono" id="queueProgressLabel">0/0</span>
+        </div>
+
+        <div class="field">
           <label for="tempo">Segundos de espera antes de pular</label>
-          <input type="number" id="tempo" value="25" min="5" max="120" />
+          <input type="number" id="tempo" value="25" min="5" max="120" class="mono" />
         </div>
-        <div>
-          <label>Atalhos rápidos</label>
-          <div style="font-size:13px; color:#4b5563; padding-top:8px;">
-            <strong>Espaço</strong>: Próximo &nbsp;|&nbsp; <strong>Enter</strong>: Atendeu &nbsp;|&nbsp; <strong>P</strong>: Pausar
+
+        <div class="action-stack">
+          <button type="button" class="btn-approve" onclick="iniciarFila()">Iniciar Fila</button>
+          <div class="control-buttons">
+            <button type="button" class="btn-primary" onclick="marcarAtendido(false)">Cliente Atendeu</button>
+            <button type="button" class="btn-secondary" onclick="pularProximo()">Próximo Contato</button>
           </div>
+          <button type="button" class="btn-danger" onclick="pausarFila()">Pausar Fila</button>
+        </div>
+
+        <div class="status-box" id="statusLog">Aguardando planilha...</div>
+
+        <div class="shortcuts-box">
+          <div class="micro-label" style="margin-bottom:6px;">ATALHOS RÁPIDOS</div>
+          <div class="shortcut-row"><span>Próximo / Pular caixa postal</span><kbd>Espaço</kbd></div>
+          <div class="shortcut-row"><span>Marcar como atendido</span><kbd>Enter</kbd></div>
+          <div class="shortcut-row"><span>Pausar fila</span><kbd>P</kbd></div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 3. Contatos na Fila -->
+    <section class="content">
+      <div class="subtabs-bar">
+        <div class="pill-tabs">
+          <button type="button" class="tab active" data-filter="todos">Todos <span class="count" id="cnt-todos">0</span></button>
+          <button type="button" class="tab" data-filter="pendente">Pendentes <span class="count" id="cnt-pendente">0</span></button>
+          <button type="button" class="tab" data-filter="atendido">Atendidos <span class="count" id="cnt-atendido">0</span></button>
+          <button type="button" class="tab" data-filter="nao_atendeu">Não atendidos <span class="count" id="cnt-nao_atendeu">0</span></button>
+        </div>
+
+        <div class="subtabs-actions">
+          <input type="text" id="quickFilter" class="toolbar-input" placeholder="Filtrar nome ou telefone..." />
         </div>
       </div>
 
-      <div class="botoes">
-        <button class="btn-verde" onclick="iniciarFila()">Iniciar Fila</button>
-        <button class="btn-roxo" onclick="marcarAtendido()">Cliente Atendeu (Parar Aqui)</button>
-        <button class="btn-amarelo" onclick="pularProximo()">Próximo Contato</button>
-        <button class="btn-vermelho" onclick="pausarFila()">Pausar Fila</button>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:52px;">#</th>
+              <th>Nome</th>
+              <th>Telefone</th>
+              <th>Status</th>
+              <th>Detalhe</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyContatos">
+            <tr><td colspan="5" class="empty">Nenhum contato carregado ainda. Envie uma planilha à esquerda para começar.</td></tr>
+          </tbody>
+        </table>
       </div>
+    </section>
+  </main>
 
-      <div class="status-bar" id="statusLog">Aguardando planilha...</div>
-      <p class="dica">
-        Antes de iniciar, clique no ícone azul do Sonax no canto inferior direito e confirme que o seu ramal <strong>134</strong> está online.
-      </p>
-    </div>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <div class="card">
-      <h2>3. Contatos na Fila</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Nome</th>
-            <th>Telefone</th>
-            <th>Status</th>
-            <th>Detalhe</th>
-          </tr>
-        </thead>
-        <tbody id="tbodyContatos">
-          <tr><td colspan="5" style="color:#9ca3af;">Nenhum contato carregado.</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <script>
-    let contatos = [];
-    let indiceAtual = -1;
-    let rodando = false;
-    let timerProximo = null;
-
-    // Pede permissão do microfone logo ao abrir
-    navigator.mediaDevices.getUserMedia({ audio: true })
-      .then(() => console.log('Microfone autorizado para o Webphone Sonax'))
-      .catch((err) => console.error('Erro ao liberar microfone:', err));
-
-    function setLog(msg) {
-      document.getElementById('statusLog').textContent = msg;
-    }
-
-    function cancelarTimer() {
-      if (timerProximo) {
-        clearTimeout(timerProximo);
-        timerProximo = null;
-      }
-    }
-
-    function renderizar() {
-      const tbody = document.getElementById('tbodyContatos');
-      if (!contatos.length) {
-        tbody.innerHTML = '<tr><td colspan="5" style="color:#9ca3af;">Nenhum contato carregado.</td></tr>';
-        return;
-      }
-
-      tbody.innerHTML = '';
-      contatos.forEach((c, idx) => {
-        const tr = document.createElement('tr');
-        if (idx === indiceAtual) tr.className = 'ativo';
-        tr.innerHTML = `
-          <td>${c.id}</td>
-          <td>${c.nome}</td>
-          <td>${c.telefone}</td>
-          <td><span class="badge ${c.status}">${c.status.replace('_', ' ')}</span></td>
-          <td>${c.detalhe}</td>
-        `;
-        tbody.appendChild(tr);
-      });
-    }
-
-    function discarPeloWebphone(numero) {
-      const limpo = String(numero).replace(/\D/g, '');
-      window.dispatchEvent(new CustomEvent('sonax:makeCall', {
-        detail: { numero: limpo }
-      }));
-    }
-
-    function discarProximo() {
-      cancelarTimer();
-      const proxIdx = contatos.findIndex((c, idx) => idx > indiceAtual && c.status === 'pendente');
-
-      if (proxIdx === -1) {
-        rodando = false;
-        setLog('Fila finalizada! Todos os contatos foram processados.');
-        renderizar();
-        return;
-      }
-
-      indiceAtual = proxIdx;
-      const contato = contatos[indiceAtual];
-      contato.status = 'discando';
-      contato.detalhe = 'Discando pelo Webphone...';
-      setLog(`Discando para ${contato.nome} (${contato.telefone})...`);
-      renderizar();
-
-      // Dispara direto no widget do Sonax no navegador
-      discarPeloWebphone(contato.telefone);
-
-      const tempoSeg = Number(document.getElementById('tempo').value) || 25;
-      timerProximo = setTimeout(() => {
-        if (rodando && contato.status === 'discando') {
-          contato.status = 'nao_atendeu';
-          contato.detalhe = `Sem resposta em ${tempoSeg}s`;
-          renderizar();
-          discarProximo();
-        }
-      }, tempoSeg * 1000);
-    }
-
-    function iniciarFila() {
-      if (!contatos.length) {
-        setLog('Suba uma planilha primeiro.');
-        return;
-      }
-      rodando = true;
-      discarProximo();
-    }
-
-    function pausarFila() {
-      rodando = false;
-      cancelarTimer();
-      setLog('Fila pausada.');
-    }
-
-    function pularProximo() {
-      if (!contatos.length) return;
-      cancelarTimer();
-      if (indiceAtual >= 0 && contatos[indiceAtual] && contatos[indiceAtual].status === 'discando') {
-        contatos[indiceAtual].status = 'pulado';
-        contatos[indiceAtual].detalhe = 'Pulado manualmente';
-      }
-      rodando = true;
-      renderizar();
-      discarProximo();
-    }
-
-    function marcarAtendido() {
-      if (indiceAtual < 0 || !contatos[indiceAtual]) return;
-      cancelarTimer();
-      rodando = false;
-      const contato = contatos[indiceAtual];
-      contato.status = 'atendido';
-      contato.detalhe = 'Atendido (Webphone)';
-      setLog(`Cliente atendeu: ${contato.nome} (${contato.telefone}). Fila pausada.`);
-      renderizar();
-    }
-
-    document.getElementById('formImportar').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const arquivo = document.getElementById('planilha').files[0];
-      if (!arquivo) return;
-
-      const formData = new FormData();
-      formData.append('planilha', arquivo);
-
-      const res = await fetch('/api/importar', { method: 'POST', body: formData });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.erro || 'Erro ao carregar planilha.');
-        return;
-      }
-
-      // Carrega a lista recém-importada do servidor
-      const estadoRes = await fetch('/api/estado');
-      const estadoData = await estadoRes.json();
-      contatos = estadoData.contatos || [];
-      indiceAtual = -1;
-      rodando = false;
-      cancelarTimer();
-      setLog(`${contatos.length} contato(s) carregado(s). Clique em Iniciar Fila.`);
-      renderizar();
-    });
-
-    // Atalhos de teclado
-    document.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT') return;
-
-      if (e.code === 'Space' || e.code === 'ArrowRight') {
-        e.preventDefault();
-        pularProximo();
-      } else if (e.code === 'Enter') {
-        e.preventDefault();
-        marcarAtendido();
-      } else if (e.key.toLowerCase() === 'p') {
-        pausarFila();
-      }
-    });
-
-    // Carrega os contatos já existentes ao abrir a página
-    fetch('/api/estado')
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.contatos && data.contatos.length) {
-          contatos = data.contatos;
-          setLog(`${contatos.length} contato(s) prontos na fila.`);
-          renderizar();
-        }
-      });
-  </script>
+  <script src="app.js"></script>
 
   <!-- Webphone Sonax -->
   <script id="widget-script" src="https://webphone2.sonax.cloud/widget?data=f5a69265f3a299df3c8a4458c30ac476804a71ef0a8b4f305e7c4ab45a2e2b445df0e97f95d63360db93f3facd217f0c8430d07bba71fd69dd7bf90b59aac428ab812a7870c9e49e0e574a75ab13d60b03b92a269a1805bf7f4242401d45be02&dataClient=87561"></script>
