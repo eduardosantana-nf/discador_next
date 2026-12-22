@@ -148,6 +148,17 @@ const toques = (t) => entre(t, 9700, 10700) || entre(t, 14700, 15700);
 r = simular({ contatos: ['1'], duracaoMs: 60000, roteiro: (t) => ({ som: toques(t) || entre(t, 17000, 18000), evento: t > 19200 ? 'connected' : null }) });
 assert.match(r.contatos[0].detalhe, /^Caixa postal \(bipe/);
 
+// Outro log real do mesmo número: terceiro som esticado, conecta e dá um estalo de 0,1s que passava por "alô"
+for (const pausa of [100, 250, 400]) {
+  const som = (t) => entre(t, 4000, 5200) || entre(t, 9000, 10200) || entre(t, 13700, 14200) || entre(t, 14200 + pausa, 15200 + pausa);
+  r = simular({ contatos: ['1'], duracaoMs: 60000, roteiro: (t) => ({ som: som(t) || entre(t, 15800, 15900), evento: t >= 15800 ? 'connected' : null }) });
+  assert.match(r.contatos[0].detalhe, /^Caixa postal \(bipe/, `pausa ${pausa}`);
+}
+
+// Mesmo com som estranho antes, quem fala é pessoa ("oi" de 0,25s)
+r = simular({ contatos: ['1'], duracaoMs: 60000, roteiro: (t) => ({ som: toques(t) || entre(t, 17000, 18000) || entre(t, 20000, 20250), evento: t > 19200 ? 'connected' : null }) });
+assert.deepStrictEqual(status(r), ['atendido']);
+
 // Atendeu e demorou a falar, sem bipe antes: na dúvida é pessoa
 r = simular({ contatos: ['1'], duracaoMs: 60000, roteiro: (t) => ({ som: toques(t), evento: t > 17000 ? 'connected' : null }) });
 assert.deepStrictEqual(status(r), ['atendido']);

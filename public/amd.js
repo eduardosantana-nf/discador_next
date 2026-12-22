@@ -4,6 +4,7 @@
 const AMD_FRAME_MS = 50;
 const AMD_LIMIAR_FALA = 0.02; // RMS do áudio (0 a 1)
 const AMD_PAUSA_MAX_MS = 300; // pausa entre palavras que ainda conta como fala contínua
+const AMD_FALA_MIN_MS = 200; // menos que isso é estalo da conexão, não "alô"
 const AMD_SILENCIO_HUMANO_MS = 700; // falou e calou isso tudo -> pessoa esperando resposta
 // Sem atendimento nesse tempo, desliga. A central da Sonax toca de novo no cliente ~25s depois se a chamada ficar aberta.
 const AMD_MAX_CHAMANDO_MS = 22000;
@@ -14,13 +15,16 @@ const AMD_MAX_INICIO_MS = 5000; // webphone nem começou a discar
 function classificarAmd(niveis, falaContinuaMs, soCaixaPostal = false) {
   let fala = 0;
   let silencio = 0;
+  let voz = 0;
   let falou = false;
   for (const rms of niveis) {
     if (rms >= AMD_LIMIAR_FALA) {
-      fala = silencio > AMD_PAUSA_MAX_MS ? 0 : fala + silencio;
+      if (silencio > AMD_PAUSA_MAX_MS) fala = voz = 0;
+      else fala += silencio;
       fala += AMD_FRAME_MS;
+      voz += AMD_FRAME_MS;
       silencio = 0;
-      falou = true;
+      if (voz >= AMD_FALA_MIN_MS) falou = true;
       if (fala >= falaContinuaMs) return 'CAIXA_POSTAL';
     } else {
       silencio += AMD_FRAME_MS;
@@ -30,13 +34,21 @@ function classificarAmd(niveis, falaContinuaMs, soCaixaPostal = false) {
   return null;
 }
 
-// O toque de chamada tem 4s de intervalo. Som que volta bem antes disso é o bipe da caixa postal.
+// O toque de chamada dura 1s e repete a cada 5s. Som mais longo ou que volta antes é o bipe da caixa postal.
 function temBipeForaDoToque(niveis) {
+  let som = 0;
   let silencio = Infinity;
   for (const rms of niveis) {
-    if (rms < AMD_LIMIAR_FALA) silencio += AMD_FRAME_MS;
-    else if (silencio > AMD_PAUSA_MAX_MS && silencio < 2000) return true;
-    else silencio = 0;
+    if (rms < AMD_LIMIAR_FALA) {
+      silencio += AMD_FRAME_MS;
+      continue;
+    }
+    if (silencio <= AMD_PAUSA_MAX_MS) som += silencio;
+    else if (silencio < 2000) return true;
+    else som = 0;
+    som += AMD_FRAME_MS;
+    silencio = 0;
+    if (som > 1400) return true;
   }
   return false;
 }
@@ -178,7 +190,7 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
     const depois = niveis.slice(idxAtendeu);
     const r = classificarAmd(depois, falaContinuaMs);
     const atendida = Date.now() - atendeuEm;
-    const mudo = depois.length > 0 && depois.every((rms) => rms < AMD_LIMIAR_FALA);
+    const mudo = depois.length > 0 && depois.filter((rms) => rms >= AMD_LIMIAR_FALA).length * AMD_FRAME_MS < AMD_FALA_MIN_MS;
     if (!r && atendida >= janelaMs && mudo && temBipeForaDoToque(niveis.slice(0, idxAtendeu))) {
       fim('CAIXA_POSTAL', `bipe e silêncio, ${seg(atendida)}s`);
     } else if (r || atendida >= janelaMs) fim(r || 'HUMANO', `detectado em ${seg(atendida)}s`); // na dúvida não desliga
