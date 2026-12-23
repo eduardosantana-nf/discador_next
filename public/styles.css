@@ -554,3 +554,63 @@ tr.ativo td:first-child {
 @media (max-width: 1020px) {
   .layout-operacao { grid-template-columns: 1fr; }
 }
+
+/* Utilidade para esconder/mostrar telas */
+.hidden {
+  display: none !important;
+}
+
+/* Botão Sair no topo */
+.btn-ghost {
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+.btn-ghost:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Tela de Login */
+.login-gate {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at 75% 15%, rgba(124, 58, 237, 0.24) 0%, #09090B 55%);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  z-index: 200;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 410px;
+  background: rgba(17, 17, 22, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 28px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.modal-desc {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 18px;
+  line-height: 1.55;
+}
+
+.error-msg {
+  color: #FDA4AF;
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.28);
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
