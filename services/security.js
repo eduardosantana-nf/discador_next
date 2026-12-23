@@ -80,7 +80,7 @@ function securityHeadersMiddleware(req, res, next) {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://webphone2.sonax.cloud https://*.sonax.cloud https://cdnjs.cloudflare.com; " +
     "font-src 'self' data: https://fonts.gstatic.com; " +
     "img-src 'self' data: https://webphone2.sonax.cloud https://*.sonax.cloud https://*.sonax.net.br; " +
-    "media-src 'self' blob: mediastream: https://webphone2.sonax.cloud https://*.sonax.cloud; " +
+    "media-src 'self' blob: mediastream: https://webphone2.sonax.cloud https://*.sonax.cloud https://*.sonax.net.br https://www.doubango.org; " +
     "worker-src 'self' blob:; " +
     "connect-src 'self' https://webphone2.sonax.cloud https://*.sonax.cloud https://*.sonax.net.br wss://ws-sip.sonax.net.br wss://*.sonax.net.br wss://*.sonax.cloud; " +
     "frame-ancestors 'none';"

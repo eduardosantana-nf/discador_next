@@ -195,12 +195,22 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
     }
 
     const depois = niveis.slice(idxAtendeu);
+    const antes = niveis.slice(0, idxAtendeu);
     const r = classificarAmd(depois, falaContinuaMs);
     const atendida = Date.now() - atendeuEm;
-    const mudo = depois.length > 0 && depois.filter((rms) => rms >= AMD_LIMIAR_FALA).length * AMD_FRAME_MS < AMD_FALA_MIN_MS;
-    if (!r && atendida >= janelaMs && mudo && temBipeForaDoToque(niveis.slice(0, idxAtendeu))) {
+
+    // Se NÃO houve toque antes de conectar e o primeiro som pós-atendimento durou >= 1s seguido de silêncio -> operadora/caixa postal
+    const semToquePrevio = !antes.some((rms) => rms >= AMD_LIMIAR_FALA);
+    const falaPosMs = depois.filter((rms) => rms >= AMD_LIMIAR_FALA).length * AMD_FRAME_MS;
+    if (r === 'HUMANO' && semToquePrevio && falaPosMs >= 1000) {
+      fim('CAIXA_POSTAL', `gravação curta sem toque prévio (${seg(falaPosMs)}s)`);
+      return;
+    }
+
+    const mudo = depois.length > 0 && falaPosMs < AMD_FALA_MIN_MS;
+    if (!r && atendida >= janelaMs && mudo && temBipeForaDoToque(antes)) {
       fim('CAIXA_POSTAL', `bipe e silêncio, ${seg(atendida)}s`);
-    } else if (r || atendida >= janelaMs) fim(r || 'HUMANO', `detectado em ${seg(atendida)}s`); // na dúvida não desliga
+    } else if (r || atendida >= janelaMs) fim(r || 'HUMANO', `detectado em ${seg(atendida)}s`); // na dúvida não desliga // na dúvida não desliga
   };
 
   return { parar };
