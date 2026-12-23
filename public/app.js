@@ -340,26 +340,91 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Carrega estado inicial ao abrir
-fetch('/api/estado')
+let widgetCarregado = false;
+
+function carregarWidgetSonax(widgetSrc) {
+  if (widgetCarregado || !widgetSrc) return;
+  widgetCarregado = true;
+
+  const s = document.createElement('script');
+  s.id = 'widget-script';
+  s.src = widgetSrc;
+  document.body.appendChild(s);
+
+  const fecharWidget = () => {
+    const w = document.getElementById('widget');
+    if (w) w.style.display = 'none';
+  };
+  setTimeout(fecharWidget, 1000);
+  setTimeout(fecharWidget, 2500);
+}
+
+function ativarSessao(user) {
+  $('loginGate').classList.add('hidden');
+  $('appShell').classList.remove('hidden');
+  $('agentLabel').textContent = `${user.nome} • ${user.ramal}`;
+  carregarWidgetSonax(user.widgetSrc);
+
+  fetch('/api/estado')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data && data.contatos && data.contatos.length) {
+        contatos = data.contatos;
+        setLog(`${contatos.length} contato(s) prontos na fila.`);
+        renderizar();
+      }
+    })
+    .catch(() => {});
+}
+
+// Verifica se já está logado ao abrir
+fetch('/api/auth/me')
   .then((r) => r.json())
   .then((data) => {
-    if (data.contatos && data.contatos.length) {
-      contatos = data.contatos;
-      setLog(`${contatos.length} contato(s) prontos na fila.`);
-      renderizar();
+    if (data.authenticated && data.user) {
+      ativarSessao(data.user);
+    } else {
+      $('loginGate').classList.remove('hidden');
+      $('appShell').classList.add('hidden');
     }
   })
   .catch(() => {});
 
-  // Garante que o popup do Webphone Sonax comece fechado (mostrando só a nuvem azul)
-  window.addEventListener('load', () => {
-    const fecharWidget = () => {
-      const w = document.getElementById('widget');
-      if (w) {
-        w.style.display = 'none';
-      }
-    };
-    setTimeout(fecharWidget, 600);
-    setTimeout(fecharWidget, 1500);
-  });
+// Envio do login
+$('loginForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('loginError').classList.add('hidden');
+  const btn = $('btnSubmitLogin');
+  btn.disabled = true;
+  btn.textContent = 'Entrando...';
+
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: $('loginEmail').value,
+        password: $('loginPassword').value,
+        code: $('loginCode').value
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.erro || 'Falha no login.');
+
+    $('loginPassword').value = '';
+    $('loginCode').value = '';
+    ativarSessao(data.user);
+  } catch (err) {
+    $('loginError').textContent = err.message;
+    $('loginError').classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Entrar no Discador';
+  }
+});
+
+// Logout (recarrega a página para encerrar completamente o widget/WebSocket do agente anterior)
+$('btnLogout')?.addEventListener('click', async () => {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  window.location.reload();
+});

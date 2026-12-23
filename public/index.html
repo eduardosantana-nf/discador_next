@@ -7,122 +7,159 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
   <link rel="icon" href="Logo-NextFit-v2.webp" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand">
+  <!-- Tela de Login ADM Next Fit -->
+  <div id="loginGate" class="login-gate">
+    <div class="login-card">
+      <div class="brand" style="margin-bottom: 22px;">
         <div class="brand-mark">
           <img src="Logo-NextFit-v2.webp" alt="Next Fit" />
         </div>
         <div>
           <h1>Discador Sequencial</h1>
-          <span>Sonax Webphone • Retenção &amp; Cobrança</span>
+          <span>Acesso ADM Next Fit</span>
         </div>
       </div>
-    </div>
-
-    <div class="topbar-right">
-      <div class="auth-pill connected" id="micPill" title="Status do microfone">
-        <span class="dot" id="micDot"></span>
-        <span id="micLabel">Microfone</span>
-      </div>
-      <div class="badge idle" id="queueStateBadge">Aguardando</div>
-    </div>
-  </header>
-
-  <main class="layout-operacao">
-    <aside class="sidebar">
-      <!-- 1. Subir Planilha -->
-      <section class="panel">
-        <div class="panel-header">
-          <h2>1. Subir Planilha</h2>
-          <span class="sub">CSV / XLSX</span>
+      <p class="modal-desc">Entre com seu e-mail, senha e código do Authenticator do Painel ADM para liberar seu ramal Sonax.</p>
+      <form id="loginForm">
+        <div class="field">
+          <label for="loginEmail">E-mail Next Fit</label>
+          <input type="email" id="loginEmail" required placeholder="seu.nome@nextfit.com.br" />
         </div>
-
-        <form id="formImportar">
-          <label class="dropzone" id="dropzone">
-            <input type="file" id="planilha" accept=".xlsx,.xls,.csv" hidden />
-            <strong id="fileNameLabel">Selecionar CSV ou XLSX</strong>
-            <span>Clique para escolher o arquivo do computador</span>
-          </label>
-          <button type="submit" class="btn-primary" id="btnCarregar">Carregar Fila</button>
-        </form>
-      </section>
-
-      <!-- 2. Controle da Fila -->
-      <section class="panel">
-        <div class="panel-header">
-          <h2>2. Controle da Fila</h2>
-          <span class="sub mono" id="queueProgressLabel">0/0</span>
+        <div class="field">
+          <label for="loginPassword">Senha</label>
+          <input type="password" id="loginPassword" required placeholder="••••••••••••" />
         </div>
+        <div class="field">
+          <label for="loginCode">Código Authenticator (2FA)</label>
+          <input type="text" id="loginCode" required placeholder="000000" maxlength="6" class="mono" />
+        </div>
+        <div id="loginError" class="error-msg hidden"></div>
+        <button type="submit" class="btn-primary" id="btnSubmitLogin">Entrar no Discador</button>
+      </form>
+    </div>
+  </div>
 
-        <div class="action-stack">
-          <button type="button" class="btn-approve" onclick="iniciarFila()">Iniciar Fila</button>
-          <div class="control-buttons">
-            <button type="button" class="btn-primary" onclick="marcarAtendido(false)">Cliente Atendeu</button>
-            <button type="button" class="btn-secondary" onclick="pularProximo()">Próximo Contato</button>
+  <!-- Aplicação Principal -->
+  <div id="appShell" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-mark">
+            <img src="Logo-NextFit-v2.webp" alt="Next Fit" />
           </div>
-          <button type="button" class="btn-danger" onclick="pausarFila()">Pausar Fila</button>
-          <div class="field">
-            <label for="limiteCaixaPostal">Fala contínua p/ considerar Caixa Postal (seg)</label>
-            <input type="number" id="limiteCaixaPostal" value="2.5" step="0.1" min="1.5" max="10" class="mono" />
+          <div>
+            <h1>Discador Sequencial</h1>
+            <span>Sonax Webphone • Retenção &amp; Cobrança</span>
           </div>
         </div>
+      </div>
 
-        <div class="status-box" id="statusLog">Aguardando planilha...</div>
+      <div class="topbar-right">
+        <div class="auth-pill connected" title="Agente e ramal logados">
+          <span class="dot"></span>
+          <span id="agentLabel">—</span>
+        </div>
+        <div class="auth-pill connected" id="micPill" title="Status do microfone">
+          <span class="dot" id="micDot"></span>
+          <span id="micLabel">Microfone</span>
+        </div>
+        <div class="badge idle" id="queueStateBadge">Aguardando</div>
+        <button type="button" id="btnLogout" class="btn-ghost">Sair</button>
+      </div>
+    </header>
 
-        <div class="shortcuts-box">
-          <div class="micro-label" style="margin-bottom:6px;">ATALHOS RÁPIDOS</div>
-          <div class="shortcut-row"><span>Próximo / Pular caixa postal</span><kbd>Espaço</kbd></div>
-          <div class="shortcut-row"><span>Marcar como atendido</span><kbd>Enter</kbd></div>
-          <div class="shortcut-row"><span>Pausar fila</span><kbd>P</kbd></div>
+    <main class="layout-operacao">
+      <aside class="sidebar">
+        <!-- 1. Subir Planilha -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>1. Subir Planilha</h2>
+            <span class="sub">CSV / XLSX</span>
+          </div>
+
+          <form id="formImportar">
+            <label class="dropzone" id="dropzone">
+              <input type="file" id="planilha" accept=".xlsx,.xls,.csv" hidden />
+              <strong id="fileNameLabel">Selecionar CSV ou XLSX</strong>
+              <span>Clique para escolher o arquivo do computador</span>
+            </label>
+            <button type="submit" class="btn-primary" id="btnCarregar">Carregar Fila</button>
+          </form>
+        </section>
+
+        <!-- 2. Controle da Fila -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>2. Controle da Fila</h2>
+            <span class="sub mono" id="queueProgressLabel">0/0</span>
+          </div>
+
+          <div class="action-stack">
+            <button type="button" class="btn-approve" onclick="iniciarFila()">Iniciar Fila</button>
+            <div class="control-buttons">
+              <button type="button" class="btn-primary" onclick="marcarAtendido(false)">Cliente Atendeu</button>
+              <button type="button" class="btn-secondary" onclick="pularProximo()">Próximo Contato</button>
+            </div>
+            <button type="button" class="btn-danger" onclick="pausarFila()">Pausar Fila</button>
+            <div class="field">
+              <label for="limiteCaixaPostal">Fala contínua p/ considerar Caixa Postal (seg)</label>
+              <input type="number" id="limiteCaixaPostal" value="2.5" step="0.1" min="1.5" max="10" class="mono" />
+            </div>
+          </div>
+
+          <div class="status-box" id="statusLog">Aguardando planilha...</div>
+
+          <div class="shortcuts-box">
+            <div class="micro-label" style="margin-bottom:6px;">ATALHOS RÁPIDOS</div>
+            <div class="shortcut-row"><span>Próximo / Pular caixa postal</span><kbd>Espaço</kbd></div>
+            <div class="shortcut-row"><span>Marcar como atendido</span><kbd>Enter</kbd></div>
+            <div class="shortcut-row"><span>Pausar fila</span><kbd>P</kbd></div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- 3. Contatos na Fila -->
+      <section class="queue-panel">
+        <div class="subtabs-bar">
+          <div class="pill-tabs">
+            <button type="button" class="tab active" data-filter="todos">Todos <span class="count" id="cnt-todos">0</span></button>
+            <button type="button" class="tab" data-filter="pendente">Pendentes <span class="count" id="cnt-pendente">0</span></button>
+            <button type="button" class="tab" data-filter="atendido">Atendidos <span class="count" id="cnt-atendido">0</span></button>
+            <button type="button" class="tab" data-filter="nao_atendeu">Não atendidos <span class="count" id="cnt-nao_atendeu">0</span></button>
+          </div>
+
+          <div class="subtabs-actions">
+            <input type="text" id="quickFilter" class="toolbar-input" placeholder="Filtrar nome ou telefone..." />
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:52px;">#</th>
+                <th>Nome</th>
+                <th>Telefone</th>
+                <th>Status</th>
+                <th>Detalhe</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyContatos">
+              <tr><td colspan="5" class="empty">Nenhum contato carregado ainda. Envie uma planilha à esquerda para começar.</td></tr>
+            </tbody>
+          </table>
         </div>
       </section>
-    </aside>
-
-    <!-- 3. Contatos na Fila (ÚNICA CÓPIA) -->
-    <section class="queue-panel">
-      <div class="subtabs-bar">
-        <div class="pill-tabs">
-          <button type="button" class="tab active" data-filter="todos">Todos <span class="count" id="cnt-todos">0</span></button>
-          <button type="button" class="tab" data-filter="pendente">Pendentes <span class="count" id="cnt-pendente">0</span></button>
-          <button type="button" class="tab" data-filter="atendido">Atendidos <span class="count" id="cnt-atendido">0</span></button>
-          <button type="button" class="tab" data-filter="nao_atendeu">Não atendidos <span class="count" id="cnt-nao_atendeu">0</span></button>
-        </div>
-
-        <div class="subtabs-actions">
-          <input type="text" id="quickFilter" class="toolbar-input" placeholder="Filtrar nome ou telefone..." />
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th style="width:52px;">#</th>
-              <th>Nome</th>
-              <th>Telefone</th>
-              <th>Status</th>
-              <th>Detalhe</th>
-            </tr>
-          </thead>
-          <tbody id="tbodyContatos">
-            <tr><td colspan="5" class="empty">Nenhum contato carregado ainda. Envie uma planilha à esquerda para começar.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+    </main>
+  </div>
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="amd.js?v=7"></script>
-  <script src="app.js?v=7"></script>
-
-  <!-- Webphone Sonax -->
-  <script id="widget-script" src="https://webphone2.sonax.cloud/widget?data=f5a69265f3a299df3c8a4458c30ac476804a71ef0a8b4f305e7c4ab45a2e2b445df0e97f95d63360db93f3facd217f0c8430d07bba71fd69dd7bf90b59aac428ab812a7870c9e49e0e574a75ab13d60b03b92a269a1805bf7f4242401d45be02&dataClient=87561"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
