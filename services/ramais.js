@@ -38,6 +38,11 @@ const RAMAIS_POR_EMAIL = {
     nome: 'Rodrigo Gomes Marcelo',
     ramal: '14300010095',
     widgetSrc: 'https://webphone2.sonax.cloud/widget?data=f5a69265f3a299df3c8a4458c30ac476804a71ef0a8b4f305e7c4ab45a2e2b44a94e1b63dbc1d6323ed69cdbe7dbb26064ba971d13e3f412d4680db6a9566c21cc80d11ad4f1104984993c3e594ee04019947e721056e1b51c6931da204fef2e&dataClient=87561'
+  },
+  'eduardo.santana@nextfit.com.br': {
+    nome: 'Eduardo Santana',
+    ramal: '13400010095',
+    widgetSrc: 'https://webphone2.sonax.cloud/widget?data=f5a69265f3a299df3c8a4458c30ac476804a71ef0a8b4f305e7c4ab45a2e2b445df0e97f95d63360db93f3facd217f0c8430d07bba71fd69dd7bf90b59aac428ab812a7870c9e49e0e574a75ab13d60b03b92a269a1805bf7f4242401d45be02&dataClient=87561'
   }
 };
 
