@@ -199,11 +199,12 @@ function ouvirChamada(falaContinuaMs, aoDecidir) {
     const r = classificarAmd(depois, falaContinuaMs);
     const atendida = Date.now() - atendeuEm;
 
-    // Se NÃO houve toque antes de conectar e o primeiro som pós-atendimento durou >= 1s seguido de silêncio -> operadora/caixa postal
     const semToquePrevio = !antes.some((rms) => rms >= AMD_LIMIAR_FALA);
     const falaPosMs = depois.filter((rms) => rms >= AMD_LIMIAR_FALA).length * AMD_FRAME_MS;
-    if (r === 'HUMANO' && semToquePrevio && falaPosMs >= 1000) {
-      fim('CAIXA_POSTAL', `gravação curta sem toque prévio (${seg(falaPosMs)}s)`);
+
+    // 1. Sem toque antes de conectar + som >= 0,8s pós-atendimento -> gravação/bipe da operadora
+    if (r === 'HUMANO' && semToquePrevio && falaPosMs >= 800) {
+      fim('CAIXA_POSTAL', `gravação/bipe sem toque prévio (${seg(falaPosMs)}s)`);
       return;
     }
 
