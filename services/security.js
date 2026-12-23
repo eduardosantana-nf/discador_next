@@ -76,8 +76,8 @@ function securityHeadersMiddleware(req, res, next) {
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://webphone2.sonax.cloud https://*.sonax.cloud https://*.sonax.net.br blob:; " +
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://webphone2.sonax.cloud https://*.sonax.cloud; " +
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://webphone2.sonax.cloud https://*.sonax.cloud https://*.sonax.net.br https://cdnjs.cloudflare.com blob:; " +
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://webphone2.sonax.cloud https://*.sonax.cloud https://cdnjs.cloudflare.com; " +
     "font-src 'self' data: https://fonts.gstatic.com; " +
     "img-src 'self' data: https://webphone2.sonax.cloud https://*.sonax.cloud https://*.sonax.net.br; " +
     "media-src 'self' blob: mediastream: https://webphone2.sonax.cloud https://*.sonax.cloud; " +
