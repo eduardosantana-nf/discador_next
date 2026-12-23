@@ -4,232 +4,136 @@ const multer = require('multer');
 const XLSX = require('xlsx');
 const path = require('path');
 
+const security = require('./services/security');
+const nextfit = require('./services/nextfit');
+const { getRamalPorEmail } = require('./services/ramais');
+
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json());
+const loginLimiter = security.createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  message: 'Muitas tentativas de login. Aguarde 15 minutos.'
+});
+
+app.use(security.securityHeadersMiddleware);
+app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
-// Variáveis de ambiente no Render
-const SONAX_CLICK2CALL_URL =
-  process.env.SONAX_CLICK2CALL_URL || 'https://click2call.sonax.net.br/sonax-click2call.php';
-const SONAX_ID_FILA = process.env.SONAX_ID_FILA || '1054157';
-const SONAX_ID_CLIENTE = process.env.SONAX_ID_CLIENTE || '';
-const SONAX_TOKEN = process.env.SONAX_TOKEN || '';
-const SONAX_SENHA = process.env.SONAX_SENHA || '';
-
-// Estado global da Fila em memória
-const estadoFila = {
-  contatos: [],      // { id, nome, telefone, observacao, status, detalhe }
-  indiceAtual: -1,
-  rodando: false,    // true = discando automaticamente
-  emAtendimento: false,
-  ramal: '101',
-  tempoEsperaSeg: 25,
-  ultimoLog: 'Nenhuma fila iniciada.'
-};
-
-let timerProximo = null;
-const clientesSse = [];
-
-const SONAX_STATUS_URL =
-  process.env.SONAX_STATUS_URL ||
-  'https://api.sonax.net.br/a2billing_v2/admin/Public/dbdial_webapi.php';
-
-let intervalMonitor = null;
-
-function pararMonitoramento() {
-  if (intervalMonitor) {
-    clearInterval(intervalMonitor);
-    intervalMonitor = null;
-  }
-}
-
-async function consultarStatusRamal(ramal) {
-  const params = new URLSearchParams({
-    acao: 'verifica_status_ramal',
-    ramal: ramal,
-    token: SONAX_TOKEN
-  });
-  const url = `${SONAX_STATUS_URL}?${params.toString()}`;
-  const res = await fetch(url, { method: 'GET' });
-  const texto = await res.text();
-  return texto.trim().toLowerCase();
-}
-
-function iniciarMonitoramentoStatus(contato) {
-  pararMonitoramento();
-  let jaEntrouEmLigacao = false;
-
-  intervalMonitor = setInterval(async () => {
-    // Se já saiu de discando, para de monitorar
-    if (contato.status !== 'discando' || !estadoFila.rodando) {
-      pararMonitoramento();
-      return;
-    }
-
-    try {
-      const statusTexto = await consultarStatusRamal(estadoFila.ramal);
-      console.log(`[Monitor Ramal ${estadoFila.ramal}] -> ${statusTexto}`);
-
-      const estaFalando =
-        statusTexto.includes('falando') ||
-        statusTexto.includes('ocupad') ||
-        statusTexto.includes('em uso') ||
-        statusTexto.includes('inuse') ||
-        statusTexto.includes('busy');
-
-      const estaDisponivel =
-        statusTexto.includes('disponivel') ||
-        statusTexto.includes('disponível') ||
-        statusTexto.includes('livre');
-
-      if (estaFalando) {
-        jaEntrouEmLigacao = true;
-        cancelarTimer(); // Para o cronômetro de 20s imediatamente
-        pararMonitoramento();
-        contato.status = 'atendido';
-        contato.detalhe = `Atendido (${statusTexto})`;
-        estadoFila.emAtendimento = true;
-        estadoFila.rodando = false;
-        estadoFila.ultimoLog = `Cliente atendeu: ${contato.nome} (${contato.telefone})! Fila pausada.`;
-        notificarTela();
-      } else if (jaEntrouEmLigacao && estaDisponivel) {
-        // Estava falando e voltou a ficar livre -> encerrou sem atender / recusou
-        cancelarTimer();
-        pararMonitoramento();
-        contato.status = 'nao_atendeu';
-        contato.detalhe = 'Encerrada / Não atendida';
-        notificarTela();
-        discarProximo();
-      }
-    } catch (err) {
-      console.log('[Monitor Erro]:', err.message);
-    }
-  }, 2000);
-}
+// Sessões e filas isoladas por agente (tokenHash -> sessão / email -> lista de contatos)
+const sessoes = new Map();
+const filasPorAgente = new Map();
 
 function limparTelefone(valor) {
   if (!valor) return '';
   return String(valor).replace(/\D/g, '');
 }
 
-function cancelarTimer() {
-  if (timerProximo) {
-    clearTimeout(timerProximo);
-    timerProximo = null;
+function obterSessaoDaReq(req) {
+  const cookies = security.parseCookies(req);
+  const rawToken = cookies[security.SESSION_COOKIE_NAME];
+  if (!rawToken) return null;
+  const hash = security.hashToken(rawToken);
+  const s = sessoes.get(hash);
+  if (!s) return null;
+  if (Date.now() > s.expiresAt) {
+    sessoes.delete(hash);
+    return null;
   }
-  pararMonitoramento();
+  return { ...s, hash };
 }
 
-function notificarTela() {
-  const payload = JSON.stringify({
-    estado: {
-      indiceAtual: estadoFila.indiceAtual,
-      rodando: estadoFila.rodando,
-      emAtendimento: estadoFila.emAtendimento,
-      ramal: estadoFila.ramal,
-      tempoEsperaSeg: estadoFila.tempoEsperaSeg,
-      ultimoLog: estadoFila.ultimoLog,
-      modoSimulacao: !SONAX_TOKEN || !SONAX_ID_CLIENTE
-    },
-    contatos: estadoFila.contatos
+function requireAuth(req, res, next) {
+  const sessao = obterSessaoDaReq(req);
+  if (!sessao) {
+    return res.status(401).json({ erro: 'Sessão expirada ou não autenticada. Faça login.' });
+  }
+  req.agent = sessao;
+  next();
+}
+
+// Config inicial (usado pelo front para saber se já está logado e qual o ramal)
+app.get('/api/auth/me', (req, res) => {
+  const sessao = obterSessaoDaReq(req);
+  if (!sessao) return res.json({ authenticated: false });
+
+  const ramalInfo = getRamalPorEmail(sessao.email);
+  return res.json({
+    authenticated: true,
+    user: {
+      email: sessao.email,
+      nome: ramalInfo.nome,
+      ramal: ramalInfo.ramal,
+      widgetSrc: ramalInfo.widgetSrc
+    }
   });
+});
 
-  for (const cliente of clientesSse) {
-    cliente.write(`data: ${payload}\n\n`);
-  }
-}
+// Login com e-mail, senha e 2FA do Painel ADM Next Fit
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
+  try {
+    const email = String(req.body?.username || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const code = String(req.body?.code || '').trim();
 
-async function discarProximo() {
-  cancelarTimer();
+    if (!email || !password || !code) {
+      return res.status(400).json({ erro: 'Preencha e-mail, senha e código 2FA.' });
+    }
 
-  if (!estadoFila.rodando || estadoFila.emAtendimento) {
-    return;
-  }
-
-  // Avança até achar o próximo contato pendente
-  let proximoIndice = estadoFila.indiceAtual + 1;
-  while (
-    proximoIndice < estadoFila.contatos.length &&
-    estadoFila.contatos[proximoIndice].status !== 'pendente'
-  ) {
-    proximoIndice++;
-  }
-
-  if (proximoIndice >= estadoFila.contatos.length) {
-    estadoFila.rodando = false;
-    estadoFila.ultimoLog = 'Fila finalizada! Todos os contatos foram processados.';
-    notificarTela();
-    return;
-  }
-
-  estadoFila.indiceAtual = proximoIndice;
-  const contato = estadoFila.contatos[proximoIndice];
-  contato.status = 'discando';
-  contato.detalhe = `Chamando no ramal ${estadoFila.ramal}...`;
-
-  const modoSimulacao = !SONAX_TOKEN || !SONAX_ID_CLIENTE;
-
-  if (modoSimulacao) {
-    estadoFila.ultimoLog = `[SIMULAÇÃO] Discando para ${contato.nome} (${contato.telefone})...`;
-    notificarTela();
-  } else {
-    try {
-      const params = new URLSearchParams({
-        token: SONAX_TOKEN,
-        numero: contato.telefone,
-        ramal: estadoFila.ramal,
-        resposta: 'json',
-        var_1: String(contato.id)
+    const ramalInfo = getRamalPorEmail(email);
+    if (!ramalInfo) {
+      return res.status(403).json({
+        erro: 'Este e-mail não possui um ramal cadastrado no discador. Fale com o responsável.'
       });
-
-      const url = `${SONAX_CLICK2CALL_URL}?${params.toString()}`;
-      const response = await fetch(url, { method: 'GET' });
-      const texto = await response.text();
-
-      contato.detalhe = texto ? texto.slice(0, 120) : `HTTP ${response.status}`;
-      estadoFila.ultimoLog = `Discando para ${contato.nome} (${contato.telefone}) no ramal ${estadoFila.ramal}...`;
-      notificarTela();
-
-      contato.detalhe = texto && !texto.includes('SEM RAMAL')
-        ? texto.slice(0, 100)
-        : `Disparado para o ramal / fila (${contato.telefone})`;
-      estadoFila.ultimoLog = `Discando para ${contato.nome} (${contato.telefone})...`;
-      notificarTela();
-    } catch (err) {
-      contato.status = 'erro';
-      contato.detalhe = err.message;
-      estadoFila.ultimoLog = `Erro ao discar para ${contato.telefone}: ${err.message}`;
-      notificarTela();
     }
+
+    await nextfit.loginNextFit({ username: email, password, code });
+
+    const rawToken = security.generateSessionToken();
+    const hash = security.hashToken(rawToken);
+    sessoes.set(hash, {
+      email,
+      nome: ramalInfo.nome,
+      ramal: ramalInfo.ramal,
+      expiresAt: Date.now() + security.SESSION_TTL_MS
+    });
+
+    security.setSessionCookie(res, rawToken);
+    console.log(`[AUTH] Login realizado: ${email} -> ramal ${ramalInfo.ramal}`);
+
+    res.json({
+      ok: true,
+      user: {
+        email,
+        nome: ramalInfo.nome,
+        ramal: ramalInfo.ramal,
+        widgetSrc: ramalInfo.widgetSrc
+      }
+    });
+  } catch (err) {
+    res.status(401).json({ erro: err.message || 'Falha na autenticação.' });
   }
+});
 
-  iniciarMonitoramentoStatus(contato);
+app.post('/api/auth/logout', (req, res) => {
+  const sessao = obterSessaoDaReq(req);
+  if (sessao) sessoes.delete(sessao.hash);
+  security.clearSessionCookie(res);
+  res.json({ ok: true });
+});
 
-  // Agenda o pulo automático para o próximo contato se ninguém atender em X segundos
-  const ms = Math.max(5, Number(estadoFila.tempoEsperaSeg) || 25) * 1000;
-  timerProximo = setTimeout(() => {
-    if (contato.status === 'discando') {
-      contato.status = 'nao_atendeu';
-      contato.detalhe = `Sem resposta em ${estadoFila.tempoEsperaSeg}s`;
-      notificarTela();
-      discarProximo();
-    }
-  }, ms);
-}
-
-// Upload da planilha e criação da fila
-app.post('/api/importar', upload.single('planilha'), (req, res) => {
+// Upload de planilha isolado por agente
+app.post('/api/importar', requireAuth, upload.single('planilha'), (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
     }
 
-    cancelarTimer();
     const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
     const primeiraAba = workbook.SheetNames[0];
     const linhas = XLSX.utils.sheet_to_json(workbook.Sheets[primeiraAba], { defval: '' });
@@ -267,222 +171,24 @@ app.post('/api/importar', upload.single('planilha'), (req, res) => {
       });
     });
 
-    estadoFila.contatos = contatos;
-    estadoFila.indiceAtual = -1;
-    estadoFila.rodando = false;
-    estadoFila.emAtendimento = false;
-    estadoFila.ultimoLog = `${contatos.length} contato(s) carregados na fila.`;
-
-    notificarTela();
+    filasPorAgente.set(req.agent.email, contatos);
     res.json({ ok: true, total: contatos.length });
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao ler planilha: ' + err.message });
   }
 });
 
-// Controles da fila
-app.post('/api/fila/iniciar', (req, res) => {
-  if (req.body.ramal) estadoFila.ramal = String(req.body.ramal).trim();
-  if (req.body.tempoEsperaSeg) estadoFila.tempoEsperaSeg = Number(req.body.tempoEsperaSeg) || 25;
-
-  estadoFila.rodando = true;
-  estadoFila.emAtendimento = false;
-  estadoFila.ultimoLog = 'Fila iniciada...';
-  notificarTela();
-  discarProximo();
-  res.json({ ok: true });
+// Retorna apenas a fila do agente logado
+app.get('/api/estado', requireAuth, (req, res) => {
+  const contatos = filasPorAgente.get(req.agent.email) || [];
+  res.json({ contatos });
 });
 
-app.post('/api/fila/pausar', (req, res) => {
-  cancelarTimer();
-  estadoFila.rodando = false;
-  estadoFila.ultimoLog = 'Fila pausada pelo operador.';
-  notificarTela();
-  res.json({ ok: true });
-});
-
-app.post('/api/fila/proximo', (req, res) => {
-  cancelarTimer();
-  const atual = estadoFila.contatos[estadoFila.indiceAtual];
-  if (atual && (atual.status === 'discando' || atual.status === 'atendido')) {
-    if (atual.status === 'discando') {
-      atual.status = 'pulado';
-      atual.detalhe = 'Pulado manualmente';
-    }
-  }
-  estadoFila.emAtendimento = false;
-  estadoFila.rodando = true;
-  notificarTela();
-  discarProximo();
-  res.json({ ok: true });
-});
-
-app.post('/api/fila/atendido', (req, res) => {
-  cancelarTimer();
-  const atual = estadoFila.contatos[estadoFila.indiceAtual];
-  if (atual) {
-    atual.status = 'atendido';
-    atual.detalhe = 'Em atendimento';
-    estadoFila.emAtendimento = true;
-    estadoFila.rodando = false;
-    estadoFila.ultimoLog = `Atendido: ${atual.nome} (${atual.telefone})! Fila pausada.`;
-  }
-  notificarTela();
-  res.json({ ok: true });
-});
-
-// Webhook do Sonax: quando avisar atendimento, para a fila no cliente atual
-function processarWebhook(req, res) {
-  const dados = req.method === 'POST' ? { ...req.query, ...req.body } : req.query;
-  console.log('Webhook Sonax recebido:', dados);
-
-  const atual = estadoFila.contatos[estadoFila.indiceAtual];
-  if (!atual) {
-    return res.status(200).json({ ok: true, aviso: 'Nenhum contato ativo na fila.' });
-  }
-
-  const evento = String(dados.evento || '').toLowerCase();
-  const status = String(dados.status || '').toLowerCase();
-  const atendida = String(dados.atendida || '').toUpperCase();
-
-  // Caso 1: Cliente atendeu -> para a fila aqui
-  if (evento === 'atendido' || atendida === 'S' || status.includes('atendid')) {
-    cancelarTimer();
-    atual.status = 'atendido';
-    atual.detalhe = `Atendido (${dados.ramal || estadoFila.ramal})`;
-    estadoFila.emAtendimento = true;
-    estadoFila.rodando = false;
-    estadoFila.ultimoLog = `Cliente atendeu: ${atual.nome} (${atual.telefone})! Fila pausada.`;
-    notificarTela();
-    return res.status(200).json({ ok: true });
-  }
-
-  // Caso 2: Ligação desligada/recusada/ocupada sem atendimento -> pula pro próximo na hora
-  if (
-    evento === 'desligado' &&
-    (atendida === 'N' || status.includes('ocupad') || status.includes('nao') || status.includes('recus'))
-  ) {
-    if (atual.status === 'discando') {
-      cancelarTimer();
-      atual.status = 'nao_atendeu';
-      atual.detalhe = `Recusada / Não atendida (${dados.status || 'desligada'})`;
-      estadoFila.ultimoLog = `${atual.nome} não atendeu. Pulando para o próximo...`;
-      notificarTela();
-      discarProximo();
-    }
-  }
-
+app.get('/healthz', (req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.status(200).json({ ok: true });
-}
-app.get('/webhook/sonax', processarWebhook);
-app.post('/webhook/sonax', processarWebhook);
-
-// Estado inicial e stream em tempo real
-app.get('/api/estado', (req, res) => {
-  res.json({
-    estado: {
-      indiceAtual: estadoFila.indiceAtual,
-      rodando: estadoFila.rodando,
-      emAtendimento: estadoFila.emAtendimento,
-      ramal: estadoFila.ramal,
-      tempoEsperaSeg: estadoFila.tempoEsperaSeg,
-      ultimoLog: estadoFila.ultimoLog,
-      modoSimulacao: !SONAX_TOKEN || !SONAX_ID_CLIENTE
-    },
-    contatos: estadoFila.contatos
-  });
-});
-
-app.get('/api/eventos', (req, res) => {
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders();
-
-  clientesSse.push(res);
-  req.on('close', () => {
-    const idx = clientesSse.indexOf(res);
-    if (idx !== -1) clientesSse.splice(idx, 1);
-  });
-});
-
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-
-// Recebe ~3,5s de áudio da aba e classifica com Gemini se é humano ou caixa postal
-app.post('/api/analisar-atendimento', upload.single('audio'), async (req, res) => {
-  try {
-    if (!GEMINI_API_KEY) {
-      return res.json({ resultado: 'HUMANO', motivo: 'GEMINI_API_KEY não configurada' });
-    }
-    if (!req.file || !req.file.buffer?.length) {
-      return res.json({ resultado: 'HUMANO', motivo: 'Áudio vazio' });
-    }
-
-    const base64Audio = req.file.buffer.toString('base64');
-    const mimeType = req.file.mimetype || 'audio/webm';
-
-    const prompt =
-      'Ouça os primeiros segundos desta ligação telefônica no Brasil.\n' +
-      'Primeiro, transcreva exatamente o que foi dito em uma linha.\n' +
-      'Na linha seguinte, responda APENAS: CAIXA_POSTAL (se for gravação de operadora, "vamos entregar seu recado", "deixe seu recado", "caixa de mensagens", "após o sinal", ocupado/indisponível ou beep) ou HUMANO (qualquer voz natural como "alô", "oi", "bom dia" ou silêncio).';
-
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType: mimeType.split(';')[0],
-                  data: base64Audio
-                }
-              }
-            ]
-          }
-        ],
-        generationConfig: {
-          temperature: 0,
-          maxOutputTokens: 60
-        }
-      })
-    });
-
-    if (!response.ok) {
-      const errTxt = await response.text();
-      console.error('[Gemini IA Erro]:', errTxt);
-      return res.json({ resultado: 'HUMANO', motivo: `HTTP ${response.status}` });
-    }
-
-    const data = await response.json();
-    const resposta = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '')
-      .trim()
-      .toUpperCase();
-
-    console.log('[IA Atendimento] ->', resposta);
-    const ehCaixaPostal =
-      resposta.includes('CAIXA_POSTAL') ||
-      resposta.includes('CAIXA DE MENSAG') ||
-      resposta.includes('VAMOS ENTREGAR SEU RECADO') ||
-      resposta.includes('DEIXE SEU RECADO') ||
-      resposta.includes('APÓS O SINAL') ||
-      resposta.includes('APOS O SINAL');
-
-    res.json({
-      resultado: ehCaixaPostal ? 'CAIXA_POSTAL' : 'HUMANO',
-      bruto: resposta.replace(/\s+/g, ' ').slice(0, 80)
-    });
-  } catch (err) {
-    console.error('[IA Atendimento Erro]:', err);
-    res.json({ resultado: 'HUMANO', motivo: err.message });
-  }
 });
 
 app.listen(PORT, () => {
-  console.log(`Discador Sequencial rodando na porta ${PORT}`);
+  console.log(`Discador Sequencial multilogin rodando na porta ${PORT}`);
 });
