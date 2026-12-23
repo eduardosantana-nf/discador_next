@@ -5,7 +5,7 @@ const AMD_FRAME_MS = 50;
 const AMD_LIMIAR_FALA = 0.02; // RMS do áudio (0 a 1)
 const AMD_PAUSA_MAX_MS = 300; // pausa entre palavras que ainda conta como fala contínua
 const AMD_FALA_MIN_MS = 200; // menos que isso é estalo da conexão, não "alô"
-const AMD_SILENCIO_HUMANO_MS = 1200; // falou e calou isso tudo -> pessoa esperando resposta
+const AMD_SILENCIO_HUMANO_MS = 1600; // falou e calou isso tudo -> pessoa esperando resposta
 // Tempo tocando sem ninguém atender, contado do primeiro toque (a operadora pode levar 15s ou mais para começar a tocar).
 // A central da Sonax liga de novo para o cliente ~25s depois do primeiro toque, então precisa ficar abaixo disso.
 const AMD_MAX_TOCANDO_MS = 22000;
