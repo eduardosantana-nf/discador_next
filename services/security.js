@@ -43,7 +43,7 @@ function setSessionCookie(res, token) {
     'SameSite=Strict',
     `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`
   ];
-  if (isProd) parts.push('Secure');
+  if (process.env.RENDER) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
@@ -56,7 +56,7 @@ function clearSessionCookie(res) {
     'SameSite=Strict',
     'Max-Age=0'
   ];
-  if (isProd) parts.push('Secure');
+  if (process.env.RENDER) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
