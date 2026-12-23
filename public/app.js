@@ -279,6 +279,42 @@ $('planilha').addEventListener('change', (e) => {
   if (f) $('fileNameLabel').textContent = f.name;
 });
 
+// Suporte a arrastar e soltar (drag & drop) na dropzone
+const dropzone = $('dropzone');
+if (dropzone) {
+  ['dragenter', 'dragover'].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.add('dragover');
+    });
+  });
+
+  ['dragleave', 'drop'].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.remove('dragover');
+    });
+  });
+
+  dropzone.addEventListener('drop', (e) => {
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+
+    const ext = file.name.toLowerCase();
+    if (!ext.endsWith('.xlsx') && !ext.endsWith('.xls') && !ext.endsWith('.csv')) {
+      showToast('Envie um arquivo .csv, .xls ou .xlsx.', 'warning');
+      return;
+    }
+
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    $('planilha').files = dt.files;
+    $('fileNameLabel').textContent = file.name;
+  });
+}
+
 $('formImportar').addEventListener('submit', async (e) => {
   e.preventDefault();
   const arquivo = $('planilha').files[0];

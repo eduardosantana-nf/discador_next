@@ -231,6 +231,13 @@ body {
   border-color: var(--purple-bright);
 }
 
+.dropzone.dragover {
+  background: rgba(124, 58, 237, 0.22);
+  border-color: var(--purple-bright);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
+  transform: scale(1.01);
+}
+
 .dropzone strong { font-size: 13px; color: var(--text-main); }
 .dropzone span { font-size: 11px; color: var(--text-muted); }
 
