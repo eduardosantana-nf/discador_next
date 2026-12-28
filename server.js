@@ -302,13 +302,14 @@ app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
         if (valido) prontos++;
 
         contatos.push({
-          id: i + 1,
-          nome: String(nome),
-          telefone,
-          observacao: `ID ${idCadastro} • ${row.Status || ''}`,
-          status: valido ? 'pendente' : 'ignorado',
-          detalhe: valido ? 'Aguardando na fila' : 'Telefone ausente/inválido no ADM'
-        });
+        id: i + 1,
+        idCadastro,
+        nome: String(nome),
+        telefone,
+        observacao: `ID ${idCadastro} • ${row.Status || ''}`,
+        status: valido ? 'pendente' : 'ignorado',
+        detalhe: valido ? 'Aguardando na fila' : 'Telefone ausente/inválido no ADM'
+      });
 
         biSyncStatus.set(email, {
           running: true,
@@ -356,6 +357,9 @@ app.post('/api/importar', requireAuth, upload.single('planilha'), async (req, re
     if (!req.file) return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
 
     const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+    const idCadastro = String(
+      linha.Idcadastro || linha.idcadastro || linha.ID || linha.id_cadastro || ''
+    ).replace(/\D/g, '');
     const linhas = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '' });
     if (!linhas.length) return res.status(400).json({ erro: 'A planilha está vazia.' });
 
@@ -370,6 +374,7 @@ app.post('/api/importar', requireAuth, upload.single('planilha'), async (req, re
 
       return {
         id: idx + 1,
+        idCadastro,
         nome: String(nome),
         telefone: telefone || String(telBruto),
         observacao: String(observacao),
@@ -388,6 +393,11 @@ app.post('/api/importar', requireAuth, upload.single('planilha'), async (req, re
 app.get('/api/estado', requireAuth, async (req, res) => {
   const contatos = await db.getQueue(req.agent.email);
   res.json({ contatos });
+});
+
+app.post('/api/limpar', requireAuth, async (req, res) => {
+  await db.saveQueue(req.agent.email, []);
+  res.json({ ok: true });
 });
 
 app.get('/healthz', (req, res) => {

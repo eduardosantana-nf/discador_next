@@ -175,13 +175,20 @@ function renderizar() {
 
   const tbody = $('tbodyContatos');
   if (!filtrados.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty">Nenhum contato encontrado nesta visualização.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty">Nenhum contato encontrado nesta visualização.</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtrados.map((c) => {
     const idxGlobal = contatos.indexOf(c);
     const ativoClass = idxGlobal === indiceAtual ? 'ativo' : '';
+    const idAdm = String(
+      c.idCadastro || (c.observacao || '').match(/\bID\s+(\d+)\b/i)?.[1] || ''
+    ).trim();
+    const admBtn = idAdm
+      ? `<a class="btn-secondary" style="padding:4px 9px; font-size:11px; text-decoration:none;" href="https://adm.nextfit.com.br/cliente/${encodeURIComponent(idAdm)}/cliente-dashboard" target="_blank" rel="noopener">Abrir ADM</a>`
+      : '<span class="sub">—</span>';
+
     return `
       <tr class="${ativoClass}">
         <td class="mono sub">${c.id}</td>
@@ -189,6 +196,7 @@ function renderizar() {
         <td class="mono">${escapeHtml(c.telefone)}</td>
         <td><span class="status-chip ${c.status}">${c.status.replace('_', ' ')}</span></td>
         <td class="sub">${escapeHtml(c.detalhe)}</td>
+        <td style="text-align:right; white-space:nowrap;">${admBtn}</td>
       </tr>`;
   }).join('');
 }
@@ -607,3 +615,25 @@ $('btnPuxarBI')?.addEventListener('click', async () => {
     showToast(err.message, 'error', 6000);
   }
 });
+
+window.limparFila = async function () {
+  if (!contatos.length) return;
+  if (rodando) {
+    rodando = false;
+    cancelarTimer();
+    escutaAtual?.parar();
+  }
+
+  try {
+    const res = await fetch('/api/limpar', { method: 'POST' });
+    if (!res.ok) throw new Error('Não foi possível limpar a fila no servidor.');
+
+    contatos = [];
+    indiceAtual = -1;
+    setLog('Fila limpa. Puxe do Power BI ou suba uma planilha para começar.');
+    showToast('Fila limpa com sucesso!', 'info');
+    renderizar();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+};

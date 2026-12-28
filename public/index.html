@@ -186,6 +186,7 @@
 
           <div class="subtabs-actions">
             <input type="text" id="quickFilter" class="toolbar-input" placeholder="Filtrar nome ou telefone..." />
+            <button type="button" id="btnLimparFila" class="btn-ghost" onclick="limparFila()">Limpar fila</button>
           </div>
         </div>
 
@@ -193,11 +194,12 @@
           <table>
             <thead>
               <tr>
-                <th style="width:52px;">#</th>
+                <th>#</th>
                 <th>Nome</th>
                 <th>Telefone</th>
                 <th>Status</th>
                 <th>Detalhe</th>
+                <th style="text-align:right;">Ações</th>
               </tr>
             </thead>
             <tbody id="tbodyContatos">
