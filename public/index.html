@@ -63,6 +63,10 @@
           <span class="dot"></span>
           <span id="agentLabel">—</span>
         </div>
+        <button type="button" id="pbiPill" class="auth-pill" title="Conectar ou desconectar Power BI">
+          <span class="dot" id="pbiDot"></span>
+          <span id="pbiText">Conectar Power BI</span>
+        </button>
         <div class="auth-pill connected" id="micPill" title="Status do microfone">
           <span class="dot" id="micDot"></span>
           <span id="micLabel">Microfone</span>
@@ -74,18 +78,57 @@
 
     <main class="layout-operacao">
       <aside class="sidebar">
-        <!-- 1. Subir Planilha -->
+        <!-- 1. Carregar Clientes -->
         <section class="panel">
           <div class="panel-header">
-            <h2>1. Subir Planilha</h2>
-            <span class="sub">CSV / XLSX</span>
+            <h2>1. Carregar Clientes</h2>
+            <span class="sub">BI / Planilha</span>
           </div>
 
-          <form id="formImportar">
+          <div class="control-buttons" style="margin-bottom:12px;">
+            <button type="button" class="btn-secondary source-tab active" data-source="powerbi">Power BI</button>
+            <button type="button" class="btn-secondary source-tab" data-source="file">Planilha</button>
+          </div>
+
+          <div id="pbiDeviceBox" class="status-box hidden" style="margin-bottom:12px;">
+            <div><strong>Autorizar Microsoft Power BI</strong></div>
+            <div>1. Acesse <a id="pbiVerifyLink" href="https://microsoft.com/devicelogin" target="_blank" style="color:#C4B5FD;">microsoft.com/devicelogin</a></div>
+            <div>2. Código: <strong id="pbiUserCode" class="mono"></strong></div>
+          </div>
+
+          <div id="pbiFiltersBox">
+            <div class="field">
+              <label for="biFiltro">Status no BI</label>
+              <select id="biFiltro" style="width:100%; background:var(--bg-base); border:1px solid var(--border); color:var(--text-main); border-radius:8px; padding:8px;">
+                <option value="todos">Todos</option>
+                <option value="somente_leitura">Somente leitura</option>
+                <option value="bloqueado">Bloqueados</option>
+                <option value="cancelado">Cancelados mês</option>
+                <option value="cancelamento_estimado">Cancelamento estimado</option>
+              </select>
+            </div>
+            <div class="control-buttons">
+              <div class="field">
+                <label for="biDataInicio">Prev. De</label>
+                <input type="date" id="biDataInicio" />
+              </div>
+              <div class="field">
+                <label for="biDataFim">Prev. Até</label>
+                <input type="date" id="biDataFim" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="biLote">Lote (0 = Todos)</label>
+              <input type="number" id="biLote" min="0" value="0" class="mono" />
+            </div>
+            <button type="button" class="btn-primary" id="btnPuxarBI">Puxar do Power BI</button>
+          </div>
+
+          <form id="formImportar" class="hidden">
             <label class="dropzone" id="dropzone">
               <input type="file" id="planilha" accept=".xlsx,.xls,.csv" hidden />
               <strong id="fileNameLabel">Selecionar CSV ou XLSX</strong>
-              <span>Clique para escolher o arquivo do computador</span>
+              <span>Clique ou arraste o arquivo aqui</span>
             </label>
             <button type="submit" class="btn-primary" id="btnCarregar">Carregar Fila</button>
           </form>

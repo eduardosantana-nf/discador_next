@@ -464,3 +464,102 @@ $('btnLogout')?.addEventListener('click', async () => {
   await fetch('/api/auth/logout', { method: 'POST' });
   window.location.reload();
 });
+
+/* ==================== INTEGRAÇÃO POWER BI ==================== */
+
+document.querySelectorAll('.source-tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.source-tab').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    const isFile = btn.dataset.source === 'file';
+    $('formImportar').classList.toggle('hidden', !isFile);
+    $('pbiFiltersBox').classList.toggle('hidden', isFile);
+  });
+});
+
+async function refreshPbiStatus() {
+  const res = await fetch('/api/powerbi/status');
+  if (!res.ok) return;
+  const data = await res.json();
+  const pill = $('pbiPill');
+  const text = $('pbiText');
+  const box = $('pbiDeviceBox');
+
+  if (data.authenticated) {
+    pill.classList.add('connected');
+    text.textContent = `BI: ${data.userEmail || 'Conectado'}`;
+    box.classList.add('hidden');
+  } else {
+    pill.classList.remove('connected');
+    text.textContent = 'Conectar Power BI';
+    if (data.pendingDeviceCode) {
+      $('pbiVerifyLink').href = data.pendingDeviceCode.verificationUri;
+      $('pbiUserCode').textContent = data.pendingDeviceCode.userCode;
+      box.classList.remove('hidden');
+    } else {
+      box.classList.add('hidden');
+    }
+  }
+}
+
+$('pbiPill')?.addEventListener('click', async () => {
+  const st = await (await fetch('/api/powerbi/status')).json();
+  if (st.authenticated) {
+    await fetch('/api/powerbi/logout', { method: 'POST' });
+    await refreshPbiStatus();
+    return showToast('Power BI desconectado.', 'info');
+  }
+
+  const startRes = await fetch('/api/powerbi/device-login', { method: 'POST' });
+  const startData = await startRes.json();
+  if (!startRes.ok) return showToast(startData.erro || 'Erro ao conectar Power BI.', 'error');
+
+  $('pbiVerifyLink').href = startData.verificationUri;
+  $('pbiUserCode').textContent = startData.userCode;
+  $('pbiDeviceBox').classList.remove('hidden');
+  showToast('Código Microsoft gerado! Autorize no link à esquerda.', 'info', 5000);
+
+  const poll = setInterval(async () => {
+    const s = await (await fetch('/api/powerbi/status')).json();
+    if (s.authenticated || !s.pendingDeviceCode) {
+      clearInterval(poll);
+      await refreshPbiStatus();
+      if (s.authenticated) showToast('Power BI conectado com sucesso!', 'success');
+    }
+  }, 3000);
+});
+
+$('btnPuxarBI')?.addEventListener('click', async () => {
+  const btn = $('btnPuxarBI');
+  btn.disabled = true;
+  btn.textContent = 'Consultando BI e ADM...';
+
+  try {
+    const res = await fetch('/api/powerbi/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filtro: $('biFiltro').value,
+        dataCancelamentoInicio: $('biDataInicio').value || '',
+        dataCancelamentoFim: $('biDataFim').value || '',
+        lote: $('biLote').value || 0
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.erro || 'Erro ao puxar do Power BI.');
+
+    const estadoData = await (await fetch('/api/estado')).json();
+    contatos = estadoData.contatos || [];
+    indiceAtual = -1;
+    rodando = false;
+    cancelarTimer();
+    setLog(`${data.prontos} contato(s) com telefone prontos na fila (de ${data.total} filtrados / ${data.totalLidoBI} lidos do BI).`);
+    showToast(`${data.prontos} contato(s) prontos na fila!`, 'success');
+    renderizar();
+  } catch (err) {
+    showToast(err.message, 'error', 6000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Puxar do Power BI';
+  }
+});

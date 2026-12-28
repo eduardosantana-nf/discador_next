@@ -4,8 +4,10 @@ const multer = require('multer');
 const XLSX = require('xlsx');
 const path = require('path');
 
+const db = require('./services/database');
 const security = require('./services/security');
 const nextfit = require('./services/nextfit');
+const powerbi = require('./services/powerbi');
 const { getRamalPorEmail } = require('./services/ramais');
 
 const app = express();
@@ -14,7 +16,7 @@ const PORT = process.env.PORT || 3000;
 
 const loginLimiter = security.createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  maxRequests: 10,
+  maxRequests: 15,
   message: 'Muitas tentativas de login. Aguarde 15 minutos.'
 });
 
@@ -25,56 +27,115 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
-// Sessões e filas isoladas por agente (tokenHash -> sessão / email -> lista de contatos)
-const sessoes = new Map();
-const filasPorAgente = new Map();
-
 function limparTelefone(valor) {
   if (!valor) return '';
   return String(valor).replace(/\D/g, '');
 }
 
-function obterSessaoDaReq(req) {
+function normalizarDataISO(valor) {
+  if (valor === null || valor === undefined || valor === '') return '';
+  if (typeof valor === 'number' && valor > 20000) {
+    return new Date(Math.round((valor - 25569) * 86400 * 1000)).toISOString().slice(0, 10);
+  }
+  const str = String(valor).trim();
+  const iso = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  const slash = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (slash) {
+    const p1 = parseInt(slash[1], 10);
+    const p2 = parseInt(slash[2], 10);
+    const mes = p1 > 12 ? p2 : p1;
+    const dia = p1 > 12 ? p1 : p2;
+    return `${slash[3]}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function deveIgnorarPorDataAgendamento(valor) {
+  if (!String(valor ?? '').trim()) return false;
+  const dataISO = normalizarDataISO(valor);
+  if (!dataISO) return false;
+  const anoAtual = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 4);
+  return dataISO.slice(0, 4) >= anoAtual;
+}
+
+function aplicarFiltrosPlanilha(rows, body) {
+  let filtradas = rows.filter((row) => {
+    const keyAgendamento = Object.keys(row).find((k) => {
+      const nk = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+      return nk === 'ultimo agendamento' || nk === 'ultimo_agendamento';
+    });
+    if (keyAgendamento && deveIgnorarPorDataAgendamento(row[keyAgendamento])) return false;
+
+    const keySolicitacao = Object.keys(row).find((k) => {
+      const nk = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+      return ['solicitacao cancelamento', 'solicitacao_cancelamento', 'solicitacao de cancelamento', 'datasolicitacao'].includes(nk);
+    });
+    if (keySolicitacao && deveIgnorarPorDataAgendamento(row[keySolicitacao])) return false;
+    return true;
+  });
+
+  const dataInicio = String(body.dataCancelamentoInicio || '').trim();
+  const dataFim = String(body.dataCancelamentoFim || '').trim();
+  if (dataInicio || dataFim) {
+    filtradas = filtradas.filter((row) => {
+      const keyPrev = Object.keys(row).find((k) => {
+        const nk = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+        return nk === 'previsao de cancelamento' || nk === 'previsao_de_cancelamento';
+      });
+      const dataISO = normalizarDataISO(keyPrev ? row[keyPrev] : '');
+      if (!dataISO) return false;
+      if (dataInicio && dataISO < dataInicio) return false;
+      if (dataFim && dataISO > dataFim) return false;
+      return true;
+    });
+  }
+
+  return filtradas;
+}
+
+async function obterSessaoDaReq(req) {
   const cookies = security.parseCookies(req);
   const rawToken = cookies[security.SESSION_COOKIE_NAME];
   if (!rawToken) return null;
-  const hash = security.hashToken(rawToken);
-  const s = sessoes.get(hash);
-  if (!s) return null;
-  if (Date.now() > s.expiresAt) {
-    sessoes.delete(hash);
-    return null;
-  }
-  return { ...s, hash };
+  return db.getUserSession(rawToken);
 }
 
-function requireAuth(req, res, next) {
-  const sessao = obterSessaoDaReq(req);
-  if (!sessao) {
-    return res.status(401).json({ erro: 'Sessão expirada ou não autenticada. Faça login.' });
-  }
-  req.agent = sessao;
-  next();
-}
-
-// Config inicial (usado pelo front para saber se já está logado e qual o ramal)
-app.get('/api/auth/me', (req, res) => {
-  const sessao = obterSessaoDaReq(req);
-  if (!sessao) return res.json({ authenticated: false });
-
-  const ramalInfo = getRamalPorEmail(sessao.email);
-  return res.json({
-    authenticated: true,
-    user: {
-      email: sessao.email,
-      nome: ramalInfo.nome,
-      ramal: ramalInfo.ramal,
-      widgetSrc: ramalInfo.widgetSrc
+async function requireAuth(req, res, next) {
+  try {
+    const sessao = await obterSessaoDaReq(req);
+    if (!sessao) {
+      return res.status(401).json({ erro: 'Sessão expirada ou não autenticada. Faça login.' });
     }
-  });
+    req.agent = sessao;
+    next();
+  } catch (err) {
+    return res.status(401).json({ erro: 'Falha ao validar sessão.' });
+  }
+}
+
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    const sessao = await obterSessaoDaReq(req);
+    if (!sessao) return res.json({ authenticated: false });
+
+    const ramalInfo = getRamalPorEmail(sessao.email);
+    if (!ramalInfo) return res.json({ authenticated: false });
+
+    return res.json({
+      authenticated: true,
+      user: {
+        email: sessao.email,
+        nome: ramalInfo.nome,
+        ramal: ramalInfo.ramal,
+        widgetSrc: ramalInfo.widgetSrc
+      }
+    });
+  } catch {
+    return res.json({ authenticated: false });
+  }
 });
 
-// Login com e-mail, senha e 2FA do Painel ADM Next Fit
 app.post('/api/auth/login', loginLimiter, async (req, res) => {
   try {
     const email = String(req.body?.username || '').trim().toLowerCase();
@@ -92,15 +153,18 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
       });
     }
 
-    await nextfit.loginNextFit({ username: email, password, code });
-
+    const nfAuth = await nextfit.loginNextFit({ username: email, password, code });
     const rawToken = security.generateSessionToken();
-    const hash = security.hashToken(rawToken);
-    sessoes.set(hash, {
+
+    await db.createUserSession({
+      rawToken,
       email,
       nome: ramalInfo.nome,
       ramal: ramalInfo.ramal,
-      expiresAt: Date.now() + security.SESSION_TTL_MS
+      nfAccessToken: nfAuth.accessToken,
+      nfRefreshToken: nfAuth.refreshToken,
+      nfExpiresAt: nfAuth.expiresAt,
+      ttlMs: security.SESSION_TTL_MS
     });
 
     security.setSessionCookie(res, rawToken);
@@ -120,67 +184,127 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   }
 });
 
-app.post('/api/auth/logout', (req, res) => {
-  const sessao = obterSessaoDaReq(req);
-  if (sessao) sessoes.delete(sessao.hash);
+app.post('/api/auth/logout', async (req, res) => {
+  const cookies = security.parseCookies(req);
+  const rawToken = cookies[security.SESSION_COOKIE_NAME];
+  await db.deleteUserSession(rawToken);
   security.clearSessionCookie(res);
   res.json({ ok: true });
 });
 
-// Upload de planilha isolado por agente
-app.post('/api/importar', requireAuth, upload.single('planilha'), (req, res) => {
+/* ==================== POWER BI ==================== */
+
+app.get('/api/powerbi/status', requireAuth, (req, res) => {
+  res.json(powerbi.getAuthStatus());
+});
+
+app.post('/api/powerbi/device-login', requireAuth, async (req, res) => {
   try {
-    if (!req.file) {
-      return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
+    const info = await powerbi.iniciarDeviceLogin();
+    res.json({ ok: true, ...info });
+  } catch (err) {
+    res.status(400).json({ erro: err.message });
+  }
+});
+
+app.post('/api/powerbi/logout', requireAuth, async (req, res) => {
+  await powerbi.logoutPowerBi();
+  res.json({ ok: true });
+});
+
+app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
+  try {
+    if (!powerbi.getAuthStatus().authenticated) {
+      return res.status(401).json({ erro: 'Conecte o Power BI no topo da tela antes de puxar os clientes.' });
     }
 
-    const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-    const primeiraAba = workbook.SheetNames[0];
-    const linhas = XLSX.utils.sheet_to_json(workbook.Sheets[primeiraAba], { defval: '' });
+    const filtro = req.body.filtro || 'todos';
+    const lote = Math.max(0, parseInt(req.body.lote || 0, 10) || 0);
 
-    if (!linhas.length) {
-      return res.status(400).json({ erro: 'A planilha está vazia.' });
+    const rawRows = await powerbi.buscarClientesBI({ filtroStatus: filtro });
+    let filtradas = aplicarFiltrosPlanilha(rawRows, req.body);
+
+    if (lote > 0) filtradas = filtradas.slice(0, lote);
+
+    if (!filtradas.length) {
+      return res.status(400).json({
+        erro: `O BI retornou ${rawRows.length} registros, mas 0 atenderam aos filtros selecionados.`
+      });
     }
 
     const contatos = [];
-    linhas.forEach((linha, idx) => {
-      const nome =
-        linha.Nome || linha.nome || linha.NOME || linha.Cliente || linha.cliente || 'Sem nome';
+    for (let i = 0; i < filtradas.length; i++) {
+      const row = filtradas[i];
+      const idCadastro = String(row.Idcadastro || '').trim();
+      let nome = row['Nome Fantasia'] || `Cliente ${idCadastro}`;
+      let telefone = '';
+
+      if (idCadastro) {
+        try {
+          const dados = await nextfit.obterDadosCliente(idCadastro, req.agent);
+          nome = dados.nome || nome;
+          telefone = limparTelefone(dados.telefoneRaw);
+        } catch (err) {
+          console.warn(`[BI->ADM] Erro cadastro ${idCadastro}:`, err.message);
+        }
+      }
+
+      contatos.push({
+        id: i + 1,
+        nome: String(nome),
+        telefone,
+        observacao: `ID ${idCadastro} • ${row.Status || ''}`,
+        status: telefone && telefone.length >= 8 ? 'pendente' : 'ignorado',
+        detalhe: telefone && telefone.length >= 8 ? 'Aguardando na fila' : 'Telefone ausente/inválido no ADM'
+      });
+    }
+
+    await db.saveQueue(req.agent.email, contatos);
+    const prontos = contatos.filter((c) => c.status === 'pendente').length;
+    res.json({ ok: true, total: contatos.length, prontos, totalLidoBI: rawRows.length });
+  } catch (err) {
+    res.status(500).json({ erro: err.message });
+  }
+});
+
+/* ==================== PLANILHA & FILA ==================== */
+
+app.post('/api/importar', requireAuth, upload.single('planilha'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
+
+    const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+    const linhas = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '' });
+    if (!linhas.length) return res.status(400).json({ erro: 'A planilha está vazia.' });
+
+    const contatos = linhas.map((linha, idx) => {
+      const nome = linha.Nome || linha.nome || linha.NOME || linha.Cliente || linha.cliente || 'Sem nome';
       const telBruto =
-        linha.Telefone ||
-        linha.telefone ||
-        linha.TELEFONE ||
-        linha.Celular ||
-        linha.celular ||
-        linha.Número ||
-        linha.número ||
-        linha.Numero ||
-        linha.numero ||
-        linha.NÚMERO ||
-        '';
+        linha.Telefone || linha.telefone || linha.TELEFONE ||
+        linha.Celular || linha.celular || linha.Número || linha.número ||
+        linha.Numero || linha.numero || linha.NÚMERO || '';
       const telefone = limparTelefone(telBruto);
       const observacao = linha.Observacao || linha.observacao || linha.CPF || linha.cpf || '';
 
-      contatos.push({
+      return {
         id: idx + 1,
         nome: String(nome),
         telefone: telefone || String(telBruto),
         observacao: String(observacao),
         status: telefone && telefone.length >= 8 ? 'pendente' : 'ignorado',
         detalhe: telefone && telefone.length >= 8 ? 'Aguardando na fila' : 'Telefone inválido'
-      });
+      };
     });
 
-    filasPorAgente.set(req.agent.email, contatos);
+    await db.saveQueue(req.agent.email, contatos);
     res.json({ ok: true, total: contatos.length });
   } catch (err) {
     res.status(500).json({ erro: 'Erro ao ler planilha: ' + err.message });
   }
 });
 
-// Retorna apenas a fila do agente logado
-app.get('/api/estado', requireAuth, (req, res) => {
-  const contatos = filasPorAgente.get(req.agent.email) || [];
+app.get('/api/estado', requireAuth, async (req, res) => {
+  const contatos = await db.getQueue(req.agent.email);
   res.json({ contatos });
 });
 
@@ -189,6 +313,12 @@ app.get('/healthz', (req, res) => {
   res.status(200).json({ ok: true });
 });
 
-app.listen(PORT, () => {
-  console.log(`Discador Sequencial multilogin rodando na porta ${PORT}`);
-});
+db.initDB()
+  .then(() => powerbi.initAuth())
+  .then(() => {
+    app.listen(PORT, () => console.log(`Discador Sequencial rodando na porta ${PORT}`));
+  })
+  .catch((err) => {
+    console.error('Erro ao inicializar servidor:', err);
+    process.exit(1);
+  });
