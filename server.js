@@ -212,59 +212,141 @@ app.post('/api/powerbi/logout', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Progresso da sincronização do BI por agente (email -> status)
+const biSyncStatus = new Map();
+
+app.get('/api/powerbi/sync-status', requireAuth, (req, res) => {
+  res.json(
+    biSyncStatus.get(req.agent.email) || {
+      running: false,
+      current: 0,
+      total: 0,
+      percent: 0,
+      phase: 'idle',
+      erro: null
+    }
+  );
+});
+
 app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
-  try {
-    if (!powerbi.getAuthStatus().authenticated) {
-      return res.status(401).json({ erro: 'Conecte o Power BI no topo da tela antes de puxar os clientes.' });
-    }
+  if (!powerbi.getAuthStatus().authenticated) {
+    return res.status(401).json({ erro: 'Conecte o Power BI no topo da tela antes de puxar os clientes.' });
+  }
 
-    const filtro = req.body.filtro || 'todos';
-    const lote = Math.max(0, parseInt(req.body.lote || 0, 10) || 0);
+  const email = req.agent.email;
+  const atual = biSyncStatus.get(email);
+  if (atual?.running) {
+    return res.status(409).json({ erro: 'Já existe uma busca do Power BI em andamento.' });
+  }
 
-    const rawRows = await powerbi.buscarClientesBI({ filtroStatus: filtro });
-    let filtradas = aplicarFiltrosPlanilha(rawRows, req.body);
+  const filtro = req.body.filtro || 'todos';
+  const lote = Math.max(0, parseInt(req.body.lote || 0, 10) || 0);
+  const bodyFiltros = { ...req.body };
+  const agentSession = { ...req.agent };
 
-    if (lote > 0) filtradas = filtradas.slice(0, lote);
+  biSyncStatus.set(email, {
+    running: true,
+    phase: 'Consultando Power BI...',
+    current: 0,
+    total: 0,
+    percent: 5,
+    prontos: 0,
+    totalLidoBI: 0,
+    erro: null,
+    finishedAt: 0
+  });
 
-    if (!filtradas.length) {
-      return res.status(400).json({
-        erro: `O BI retornou ${rawRows.length} registros, mas 0 atenderam aos filtros selecionados.`
-      });
-    }
+  // Responde na hora para o navegador não ficar travado esperando
+  res.json({ ok: true, started: true });
 
-    const contatos = [];
-    for (let i = 0; i < filtradas.length; i++) {
-      const row = filtradas[i];
-      const idCadastro = String(row.Idcadastro || '').trim();
-      let nome = row['Nome Fantasia'] || `Cliente ${idCadastro}`;
-      let telefone = '';
+  (async () => {
+    try {
+      const rawRows = await powerbi.buscarClientesBI({ filtroStatus: filtro });
+      let filtradas = aplicarFiltrosPlanilha(rawRows, bodyFiltros);
+      if (lote > 0) filtradas = filtradas.slice(0, lote);
 
-      if (idCadastro) {
-        try {
-          const dados = await nextfit.obterDadosCliente(idCadastro, req.agent);
-          nome = dados.nome || nome;
-          telefone = limparTelefone(dados.telefoneRaw);
-        } catch (err) {
-          console.warn(`[BI->ADM] Erro cadastro ${idCadastro}:`, err.message);
-        }
+      if (!filtradas.length) {
+        biSyncStatus.set(email, {
+          running: false,
+          phase: 'idle',
+          current: 0,
+          total: 0,
+          percent: 0,
+          erro: `O BI retornou ${rawRows.length} registros, mas 0 atenderam aos filtros selecionados.`,
+          finishedAt: Date.now()
+        });
+        return;
       }
 
-      contatos.push({
-        id: i + 1,
-        nome: String(nome),
-        telefone,
-        observacao: `ID ${idCadastro} • ${row.Status || ''}`,
-        status: telefone && telefone.length >= 8 ? 'pendente' : 'ignorado',
-        detalhe: telefone && telefone.length >= 8 ? 'Aguardando na fila' : 'Telefone ausente/inválido no ADM'
+      const total = filtradas.length;
+      const contatos = [];
+      let prontos = 0;
+
+      for (let i = 0; i < total; i++) {
+        const row = filtradas[i];
+        const idCadastro = String(row.Idcadastro || '').trim();
+        let nome = row['Nome Fantasia'] || `Cliente ${idCadastro}`;
+        let telefone = '';
+
+        if (idCadastro) {
+          try {
+            const dados = await nextfit.obterDadosCliente(idCadastro, agentSession);
+            nome = dados.nome || nome;
+            telefone = limparTelefone(dados.telefoneRaw);
+          } catch (err) {
+            console.warn(`[BI->ADM] Erro cadastro ${idCadastro}:`, err.message);
+          }
+        }
+
+        const valido = Boolean(telefone && telefone.length >= 8);
+        if (valido) prontos++;
+
+        contatos.push({
+          id: i + 1,
+          nome: String(nome),
+          telefone,
+          observacao: `ID ${idCadastro} • ${row.Status || ''}`,
+          status: valido ? 'pendente' : 'ignorado',
+          detalhe: valido ? 'Aguardando na fila' : 'Telefone ausente/inválido no ADM'
+        });
+
+        biSyncStatus.set(email, {
+          running: true,
+          phase: `Buscando telefones (${i + 1}/${total})...`,
+          current: i + 1,
+          total,
+          percent: Math.min(99, Math.round(((i + 1) / total) * 100)),
+          prontos,
+          totalLidoBI: rawRows.length,
+          erro: null,
+          finishedAt: 0
+        });
+      }
+
+      await db.saveQueue(email, contatos);
+      biSyncStatus.set(email, {
+        running: false,
+        phase: 'Concluído!',
+        current: total,
+        total,
+        percent: 100,
+        prontos,
+        totalLidoBI: rawRows.length,
+        erro: null,
+        finishedAt: Date.now()
+      });
+    } catch (err) {
+      biSyncStatus.set(email, {
+        running: false,
+        phase: 'idle',
+        current: 0,
+        total: 0,
+        percent: 0,
+        erro: err.message || 'Erro ao puxar do Power BI.',
+        finishedAt: Date.now()
       });
     }
-
-    await db.saveQueue(req.agent.email, contatos);
-    const prontos = contatos.filter((c) => c.status === 'pendente').length;
-    res.json({ ok: true, total: contatos.length, prontos, totalLidoBI: rawRows.length });
-  } catch (err) {
-    res.status(500).json({ erro: err.message });
-  }
+  })();
 });
 
 /* ==================== PLANILHA & FILA ==================== */

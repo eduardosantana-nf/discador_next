@@ -122,6 +122,15 @@
               <input type="number" id="biLote" min="0" value="0" class="mono" />
             </div>
             <button type="button" class="btn-primary" id="btnPuxarBI">Puxar do Power BI</button>
+            <div id="biProgressBox" class="sync-progress hidden" style="margin-top:12px;">
+              <div class="sync-progress-header">
+                <span id="biProgressLabel">Consultando Power BI...</span>
+                <strong id="biProgressPct" class="mono">0%</strong>
+              </div>
+              <div class="sync-progress-track">
+                <div id="biProgressFill" class="sync-progress-fill" style="width: 0%;"></div>
+              </div>
+            </div>
           </div>
 
           <form id="formImportar" class="hidden">

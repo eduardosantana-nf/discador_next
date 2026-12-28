@@ -529,10 +529,62 @@ $('pbiPill')?.addEventListener('click', async () => {
   }, 3000);
 });
 
+let biPollTimer = null;
+
+function atualizarBarraBI(st) {
+  const box = $('biProgressBox');
+  if (!box) return;
+  box.classList.remove('hidden');
+  $('biProgressLabel').textContent = st.phase || 'Consultando Power BI...';
+  $('biProgressPct').textContent = `${st.percent || 0}%`;
+  $('biProgressFill').style.width = `${st.percent || 0}%`;
+}
+
+function acompanharProgressoBI() {
+  if (biPollTimer) clearTimeout(biPollTimer);
+  const btn = $('btnPuxarBI');
+
+  const poll = async () => {
+    try {
+      const st = await (await fetch('/api/powerbi/sync-status')).json();
+      if (st.running) {
+        atualizarBarraBI(st);
+        biPollTimer = setTimeout(poll, 700);
+        return;
+      }
+
+      biPollTimer = null;
+      btn.disabled = false;
+      btn.textContent = 'Puxar do Power BI';
+
+      if (st.erro) {
+        $('biProgressBox').classList.add('hidden');
+        return showToast(st.erro, 'error', 6000);
+      }
+
+      atualizarBarraBI({ phase: 'Concluído!', percent: 100 });
+      const estadoData = await (await fetch('/api/estado')).json();
+      contatos = estadoData.contatos || [];
+      indiceAtual = -1;
+      rodando = false;
+      cancelarTimer();
+      setLog(`${st.prontos} contato(s) com telefone prontos na fila (de ${st.total} filtrados / ${st.totalLidoBI} lidos do BI).`);
+      showToast(`${st.prontos} contato(s) prontos na fila!`, 'success');
+      renderizar();
+      setTimeout(() => $('biProgressBox')?.classList.add('hidden'), 1800);
+    } catch {
+      biPollTimer = setTimeout(poll, 1200);
+    }
+  };
+
+  biPollTimer = setTimeout(poll, 500);
+}
+
 $('btnPuxarBI')?.addEventListener('click', async () => {
   const btn = $('btnPuxarBI');
   btn.disabled = true;
-  btn.textContent = 'Consultando BI e ADM...';
+  btn.textContent = 'Buscando...';
+  atualizarBarraBI({ phase: 'Consultando Power BI...', percent: 5 });
 
   try {
     const res = await fetch('/api/powerbi/sync', {
@@ -547,19 +599,11 @@ $('btnPuxarBI')?.addEventListener('click', async () => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.erro || 'Erro ao puxar do Power BI.');
-
-    const estadoData = await (await fetch('/api/estado')).json();
-    contatos = estadoData.contatos || [];
-    indiceAtual = -1;
-    rodando = false;
-    cancelarTimer();
-    setLog(`${data.prontos} contato(s) com telefone prontos na fila (de ${data.total} filtrados / ${data.totalLidoBI} lidos do BI).`);
-    showToast(`${data.prontos} contato(s) prontos na fila!`, 'success');
-    renderizar();
+    acompanharProgressoBI();
   } catch (err) {
-    showToast(err.message, 'error', 6000);
-  } finally {
     btn.disabled = false;
     btn.textContent = 'Puxar do Power BI';
+    $('biProgressBox').classList.add('hidden');
+    showToast(err.message, 'error', 6000);
   }
 });
