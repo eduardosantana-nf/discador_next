@@ -215,6 +215,18 @@ app.post('/api/powerbi/logout', requireAuth, async (req, res) => {
 // Progresso da sincronização do BI por agente (email -> status)
 const biSyncStatus = new Map();
 
+const biSyncCancelFlags = new Set();
+
+app.post('/api/powerbi/sync-cancel', requireAuth, (req, res) => {
+  const email = req.agent.email;
+  const st = biSyncStatus.get(email);
+  if (!st || !st.running) {
+    return res.json({ ok: true, running: false });
+  }
+  biSyncCancelFlags.add(email);
+  res.json({ ok: true, cancelling: true });
+});
+
 app.get('/api/powerbi/sync-status', requireAuth, (req, res) => {
   res.json(
     biSyncStatus.get(req.agent.email) || {
@@ -259,6 +271,8 @@ app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
   // Responde na hora para o navegador não ficar travado esperando
   res.json({ ok: true, started: true });
 
+  biSyncCancelFlags.delete(email);
+
   (async () => {
     try {
       const rawRows = await powerbi.buscarClientesBI({ filtroStatus: filtro });
@@ -283,6 +297,24 @@ app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
       let prontos = 0;
 
       for (let i = 0; i < total; i++) {
+        if (biSyncCancelFlags.has(email)) {
+          biSyncCancelFlags.delete(email);
+          await db.saveQueue(email, contatos);
+          biSyncStatus.set(email, {
+            running: false,
+            cancelled: true,
+            phase: `Cancelado! ${prontos} contato(s) mantidos na fila.`,
+            current: i,
+            total,
+            percent: Math.round((i / total) * 100),
+            prontos,
+            totalLidoBI: rawRows.length,
+            erro: null,
+            finishedAt: Date.now()
+          });
+          return;
+        }
+        
         const row = filtradas[i];
         const idCadastro = String(row.Idcadastro || '').trim();
         let nome = row['Nome Fantasia'] || `Cliente ${idCadastro}`;

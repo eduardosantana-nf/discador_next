@@ -404,6 +404,7 @@ function carregarWidgetSonax(widgetSrc) {
 }
 
 function ativarSessao(user) {
+  refreshPbiStatus();
   $('loginGate').classList.add('hidden');
   $('appShell').classList.remove('hidden');
   $('agentLabel').textContent = `${user.nome} • ${user.ramal}`;
@@ -486,28 +487,31 @@ document.querySelectorAll('.source-tab').forEach((btn) => {
 });
 
 async function refreshPbiStatus() {
-  const res = await fetch('/api/powerbi/status');
-  if (!res.ok) return;
-  const data = await res.json();
-  const pill = $('pbiPill');
-  const text = $('pbiText');
-  const box = $('pbiDeviceBox');
+  try {
+    const res = await fetch('/api/powerbi/status', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const pill = $('pbiPill');
+    const text = $('pbiText');
+    const box = $('pbiDeviceBox');
+    if (!pill || !text) return;
 
-  if (data.authenticated) {
-    pill.classList.add('connected');
-    text.textContent = `BI: ${data.userEmail || 'Conectado'}`;
-    box.classList.add('hidden');
-  } else {
-    pill.classList.remove('connected');
-    text.textContent = 'Conectar Power BI';
-    if (data.pendingDeviceCode) {
-      $('pbiVerifyLink').href = data.pendingDeviceCode.verificationUri;
-      $('pbiUserCode').textContent = data.pendingDeviceCode.userCode;
-      box.classList.remove('hidden');
+    if (data.authenticated) {
+      pill.classList.add('connected');
+      text.textContent = `BI: ${data.userEmail || 'Conectado'}`;
+      if (box) box.classList.add('hidden');
     } else {
-      box.classList.add('hidden');
+      pill.classList.remove('connected');
+      text.textContent = 'Conectar Power BI';
+      if (data.pendingDeviceCode && box) {
+        $('pbiVerifyLink').href = data.pendingDeviceCode.verificationUri;
+        $('pbiUserCode').textContent = data.pendingDeviceCode.userCode;
+        box.classList.remove('hidden');
+      } else if (box) {
+        box.classList.add('hidden');
+      }
     }
-  }
+  } catch {}
 }
 
 $('pbiPill')?.addEventListener('click', async () => {
@@ -565,19 +569,36 @@ function acompanharProgressoBI() {
       btn.disabled = false;
       btn.textContent = 'Puxar do Power BI';
 
+      const btnCancel = $('btnCancelarBI');
+      if (btnCancel) {
+        btnCancel.disabled = false;
+        btnCancel.textContent = 'Cancelar busca (manter os já puxados)';
+      }
+
       if (st.erro) {
         $('biProgressBox').classList.add('hidden');
         return showToast(st.erro, 'error', 6000);
       }
 
-      atualizarBarraBI({ phase: 'Concluído!', percent: 100 });
+      atualizarBarraBI({
+        phase: st.cancelled ? st.phase : 'Concluído!',
+        percent: st.cancelled ? st.percent : 100
+      });
+
       const estadoData = await (await fetch('/api/estado')).json();
       contatos = estadoData.contatos || [];
       indiceAtual = -1;
       rodando = false;
       cancelarTimer();
-      setLog(`${st.prontos} contato(s) com telefone prontos na fila (de ${st.total} filtrados / ${st.totalLidoBI} lidos do BI).`);
-      showToast(`${st.prontos} contato(s) prontos na fila!`, 'success');
+
+      if (st.cancelled) {
+        setLog(`Busca cancelada. ${st.prontos} contato(s) com telefone mantidos na fila.`);
+        showToast(`Busca cancelada! ${st.prontos} contato(s) mantidos na fila.`, 'warning', 5000);
+      } else {
+        setLog(`${st.prontos} contato(s) com telefone prontos na fila (de ${st.total} filtrados / ${st.totalLidoBI} lidos do BI).`);
+        showToast(`${st.prontos} contato(s) prontos na fila!`, 'success');
+      }
+
       renderizar();
       setTimeout(() => $('biProgressBox')?.classList.add('hidden'), 1800);
     } catch {
@@ -637,3 +658,15 @@ window.limparFila = async function () {
     showToast(err.message, 'error');
   }
 };
+
+$('btnCancelarBI')?.addEventListener('click', async () => {
+  const btn = $('btnCancelarBI');
+  btn.disabled = true;
+  btn.textContent = 'Cancelando...';
+  try {
+    await fetch('/api/powerbi/sync-cancel', { method: 'POST' });
+  } catch {
+    btn.disabled = false;
+    btn.textContent = 'Cancelar busca (manter os já puxados)';
+  }
+});
