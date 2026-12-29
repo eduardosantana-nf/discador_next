@@ -43,6 +43,11 @@ const RAMAIS_POR_EMAIL = {
     nome: 'Eduardo Santana',
     ramal: '13400010095',
     widgetSrc: 'https://webphone2.sonax.cloud/widget?data=f5a69265f3a299df3c8a4458c30ac476804a71ef0a8b4f305e7c4ab45a2e2b445df0e97f95d63360db93f3facd217f0c8430d07bba71fd69dd7bf90b59aac428ab812a7870c9e49e0e574a75ab13d60b03b92a269a1805bf7f4242401d45be02&dataClient=87561'
+  },
+  'richard.santana@nextfit.com.br': {
+    nome: 'Richard Santana',
+    ramal: 'Sem ramal',
+    widgetSrc: ''
   }
 };
 
