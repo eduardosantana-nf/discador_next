@@ -114,37 +114,6 @@ async function executarMedidaDesempenho(token, mwcToken, reportId, entity, prope
       }]
     : [];
 
-const whereClauses = [
-    {
-      Condition: {
-        In: {
-          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'etapas' } }],
-          Values: etapasSelecionadas.map((v) => [{ Literal: { Value: v } }])
-        }
-      }
-    },
-    {
-      Condition: {
-        In: {
-          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'squads' } }],
-          Values: [[{ Literal: { Value: "'Retenção'" } }]]
-        }
-      }
-    }
-  ];
-
-  const nomeLimpo = String(agenteNome || '').trim().replace(/'/g, "''");
-  if (nomeLimpo) {
-    whereClauses.push({
-      Condition: {
-        In: {
-          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'v' } }, Property: 'csm_retencao' } }],
-          Values: [[{ Literal: { Value: `'${nomeLimpo}'` } }]]
-        }
-      }
-    });
-  }
-
   const payload = {
     version: '1.0.0',
     queries: [
@@ -663,6 +632,37 @@ async function buscarClientesBI({ filtroStatus = 'todos', agenteNome = '' } = {}
   };
 
   const etapasSelecionadas = mapaEtapas[filtroStatus] || mapaEtapas.todos;
+
+  const whereClauses = [
+    {
+      Condition: {
+        In: {
+          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'etapas' } }],
+          Values: etapasSelecionadas.map((v) => [{ Literal: { Value: v } }])
+        }
+      }
+    },
+    {
+      Condition: {
+        In: {
+          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'squads' } }],
+          Values: [[{ Literal: { Value: "'Retenção'" } }]]
+        }
+      }
+    }
+  ];
+
+  const nomeLimpo = String(agenteNome || '').trim().replace(/'/g, "''");
+  if (nomeLimpo) {
+    whereClauses.push({
+      Condition: {
+        In: {
+          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'v' } }, Property: 'csm_retencao' } }],
+          Values: [[{ Literal: { Value: `'${nomeLimpo}'` } }]]
+        }
+      }
+    });
+  }
 
   const payload = {
     version: '1.0.0',
