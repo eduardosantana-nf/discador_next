@@ -564,7 +564,7 @@ function acompanharProgressoBI() {
 
   const poll = async () => {
     try {
-      const st = await (await fetch('/api/powerbi/sync-status')).json();
+      const st = await (await fetch('/api/powerbi/sync-status', { cache: 'no-store' })).json();
       if (st.running) {
         atualizarBarraBI(st);
         biPollTimer = setTimeout(poll, 700);

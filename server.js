@@ -295,7 +295,9 @@ app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
 
   (async () => {
     try {
+      console.log(`[BI] Iniciando consulta: filtro=${filtro}, agente="${agenteNome}"`);
       const rawRows = await powerbi.buscarClientesBI({ filtroStatus: filtro, agenteNome });
+      console.log(`[BI] Consulta retornou ${rawRows.length} registros.`);
 
       if (biSyncCancelFlags.has(email)) {
         biSyncCancelFlags.delete(email);
@@ -394,6 +396,7 @@ app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
         finishedAt: Date.now()
       });
     } catch (err) {
+      console.error('[BI] Erro na sincronização:', err.message);
       biSyncStatus.set(email, {
         running: false,
         phase: 'idle',
