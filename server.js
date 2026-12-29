@@ -198,6 +198,20 @@ app.get('/api/powerbi/status', requireAuth, (req, res) => {
   res.json(powerbi.getAuthStatus());
 });
 
+app.get('/api/powerbi/agentes', requireAuth, async (req, res) => {
+  try {
+    if (!powerbi.getAuthStatus().authenticated) {
+      return res.json({ agentes: [] });
+    }
+    const filtro = req.query.filtro || 'todos';
+    const agentes = await powerbi.listarAgentesBI({ filtroStatus: filtro });
+    res.json({ agentes });
+  } catch (err) {
+    console.warn('[POWERBI] Erro ao listar agentes:', err.message);
+    res.status(500).json({ erro: err.message, agentes: [] });
+  }
+});
+
 app.post('/api/powerbi/device-login', requireAuth, async (req, res) => {
   try {
     const info = await powerbi.iniciarDeviceLogin();

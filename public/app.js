@@ -503,6 +503,7 @@ async function refreshPbiStatus() {
     if (!pill || !text) return;
 
     if (data.authenticated) {
+      carregarAgentesBI();
       pill.classList.add('connected');
       text.textContent = `BI: ${data.userEmail || 'Conectado'}`;
       if (box) box.classList.add('hidden');
@@ -519,6 +520,31 @@ async function refreshPbiStatus() {
     }
   } catch {}
 }
+
+async function carregarAgentesBI() {
+  const sel = $('biAgenteSelect');
+  if (!sel) return;
+  try {
+    const filtro = $('biFiltro')?.value || 'todos';
+    const res = await fetch(`/api/powerbi/agentes?filtro=${encodeURIComponent(filtro)}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const agentes = data.agentes || [];
+    const valorAtual = sel.value;
+
+    sel.innerHTML =
+      '<option value="">Todos os agentes</option>' +
+      agentes.map((nome) => `<option value="${escapeHtml(nome)}">${escapeHtml(nome)}</option>`).join('');
+
+    if (valorAtual && agentes.includes(valorAtual)) {
+      sel.value = valorAtual;
+    }
+  } catch {}
+}
+
+$('biFiltro')?.addEventListener('change', () => {
+  carregarAgentesBI();
+});
 
 $('pbiPill')?.addEventListener('click', async () => {
   const st = await (await fetch('/api/powerbi/status')).json();
@@ -627,7 +653,7 @@ $('btnPuxarBI')?.addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         filtro: $('biFiltro').value,
-        apenasMeus: Boolean($('biApenasMeus')?.checked),
+        agenteNome: $('biAgenteSelect')?.value || '',
         dataCancelamentoInicio: $('biDataInicio').value || '',
         dataCancelamentoFim: $('biDataFim').value || '',
         lote: $('biLote').value || 0

@@ -783,11 +783,132 @@ function temBit(mask, bitIndex) {
   return Math.floor(mask / Math.pow(2, bitIndex)) % 2 === 1;
 }
 
+async function listarAgentesBI({ filtroStatus = 'todos' } = {}, retry = true) {
+  const token = await getValidToken();
+  const reportId = PBI_CONFIG.reportId;
+  const datasetId = PBI_CONFIG.datasetId;
+  const mwcToken = await obterMwcToken(token, reportId, datasetId);
+
+  const mapaEtapas = {
+    todos: ["'SOMENTE LEITURA'", "'BLOQUEADO'", "'CANCELADOS MES'", "'CANCELAMENTO ESTIMADO'"],
+    somente_leitura: ["'SOMENTE LEITURA'"],
+    bloqueado: ["'BLOQUEADO'"],
+    cancelado: ["'CANCELADOS MES'"],
+    cancelamento_estimado: ["'CANCELAMENTO ESTIMADO'"]
+  };
+  const etapasSelecionadas = mapaEtapas[filtroStatus] || mapaEtapas.todos;
+
+  const payload = {
+    version: '1.0.0',
+    queries: [
+      {
+        Query: {
+          Commands: [
+            {
+              SemanticQueryDataShapeCommand: {
+                Query: {
+                  Version: 2,
+                  From: [
+                    { Name: 'c', Entity: 'CSM', Type: 0 },
+                    { Name: 'e', Entity: 'ETAPAS', Type: 0 }
+                  ],
+                  Select: [
+                    {
+                      Column: { Expression: { SourceRef: { Source: 'c' } }, Property: 'csm_retencao' },
+                      Name: 'CSM.csm_retencao',
+                      NativeReferenceName: 'csm_retencao'
+                    }
+                  ],
+                  Where: [
+                    {
+                      Condition: {
+                        In: {
+                          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'etapas' } }],
+                          Values: etapasSelecionadas.map((v) => [{ Literal: { Value: v } }])
+                        }
+                      }
+                    },
+                    {
+                      Condition: {
+                        In: {
+                          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'squads' } }],
+                          Values: [[{ Literal: { Value: "'Retenção'" } }]]
+                        }
+                      }
+                    }
+                  ]
+                },
+                Binding: {
+                  Primary: { Groupings: [{ Projections: [0] }] },
+                  DataReduction: { DataVolume: 3, Primary: { Window: {} } },
+                  IncludeEmptyGroups: true,
+                  Version: 1
+                },
+                ExecutionMetricsKind: 1
+              }
+            }
+          ]
+        },
+        QueryId: crypto.randomUUID(),
+        ApplicationContext: {
+          DatasetId: datasetId,
+          Sources: [
+            {
+              ReportId: reportId,
+              VisualId: 'ba2abcadc675c543d85d',
+              HostProperties: {
+                ConsumptionMethod: 'Power BI Web App',
+                UserSession: crypto.randomUUID()
+              }
+            }
+          ]
+        }
+      }
+    ],
+    cancelQueries: [],
+    modelId: PBI_CONFIG.modelId,
+    userPreferredLocale: 'pt-BR',
+    allowLongRunningQueries: true
+  };
+
+  const res = await fetch(PBI_CONFIG.qesQueryUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json;charset=UTF-8',
+      Accept: 'application/json, text/plain, */*',
+      Authorization: `MWCToken ${mwcToken}`,
+      Origin: 'https://app.powerbi.com',
+      Referer: 'https://app.powerbi.com/'
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15000)
+  });
+
+  if ((res.status === 401 || res.status === 403) && retry && pbiState.refreshToken) {
+    await refreshAccessToken();
+    return listarAgentesBI({ filtroStatus }, false);
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `Erro HTTP ${res.status} ao listar agentes do BI.`);
+  }
+
+  const dm0 = data?.results?.[0]?.result?.data?.dsr?.DS?.[0]?.PH?.[0]?.DM0 || [];
+  const agentes = dm0
+    .map((item) => String(item.G0 || '').trim())
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  return [...new Set(agentes)];
+}
+
 module.exports = {
   initAuth,
   iniciarDeviceLogin,
   logoutPowerBi,
   getAuthStatus,
   buscarClientesBI,
+  listarAgentesBI,
   buscarMetricasDesempenhoBI
 };
