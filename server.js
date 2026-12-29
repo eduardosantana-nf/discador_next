@@ -392,13 +392,13 @@ app.post('/api/importar', requireAuth, upload.single('planilha'), async (req, re
     if (!req.file) return res.status(400).json({ erro: 'Nenhum arquivo enviado.' });
 
     const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-    const idCadastro = String(
-      linha.Idcadastro || linha.idcadastro || linha.ID || linha.id_cadastro || ''
-    ).replace(/\D/g, '');
     const linhas = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '' });
     if (!linhas.length) return res.status(400).json({ erro: 'A planilha está vazia.' });
 
     const contatos = linhas.map((linha, idx) => {
+      const idCadastro = String(
+        linha.Idcadastro || linha.idcadastro || linha.ID || linha.id_cadastro || ''
+      ).replace(/\D/g, '');
       const nome = linha.Nome || linha.nome || linha.NOME || linha.Cliente || linha.cliente || 'Sem nome';
       const telBruto =
         linha.Telefone || linha.telefone || linha.TELEFONE ||

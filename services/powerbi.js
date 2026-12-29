@@ -721,6 +721,7 @@ async function buscarClientesBI({ filtroStatus = 'todos', agenteNome = '' } = {}
                 ExecutionMetricsKind: 1
               }
             }
+          }
           ]
         },
         QueryId: crypto.randomUUID(),
