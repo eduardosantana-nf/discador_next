@@ -224,6 +224,23 @@ app.post('/api/powerbi/sync-cancel', requireAuth, (req, res) => {
     return res.json({ ok: true, running: false });
   }
   biSyncCancelFlags.add(email);
+
+  // Se ainda estiver travado nos 5% (consultando o BI), libera a tela na hora
+  if (st.total === 0) {
+    biSyncStatus.set(email, {
+      running: false,
+      cancelled: true,
+      phase: 'Busca cancelada antes de carregar os contatos.',
+      current: 0,
+      total: 0,
+      percent: 0,
+      prontos: 0,
+      totalLidoBI: 0,
+      erro: null,
+      finishedAt: Date.now()
+    });
+  }
+
   res.json({ ok: true, cancelling: true });
 });
 
@@ -279,6 +296,11 @@ app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
   (async () => {
     try {
       const rawRows = await powerbi.buscarClientesBI({ filtroStatus: filtro, agenteNome });
+
+      if (biSyncCancelFlags.has(email)) {
+        biSyncCancelFlags.delete(email);
+        return;
+      }
       let filtradas = aplicarFiltrosPlanilha(rawRows, bodyFiltros);
       if (lote > 0) filtradas = filtradas.slice(0, lote);
 
