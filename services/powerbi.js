@@ -707,21 +707,24 @@ async function buscarClientesBI({ filtroStatus = 'todos', agenteNome = '' } = {}
                     { Measure: { Expression: { SourceRef: { Source: 'o1' } }, Property: 'DICT RETENCAO PZ' }, Name: 'OPERACAO_APOIO.DICT RETENCAO PZ' }
                   ],
                 Where: whereClauses,
-                Binding: {
-                  Primary: {
-                    Groupings: [{ Projections: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] }]
-                  },
-                  DataReduction: {
-                    DataVolume: 4,
-                    Primary: { Window: { Count: 30000 } }
-                  },
-                  SuppressedJoinPredicates: [19, 20, 21],
-                  Version: 1
+                OrderBy: [
+                  { Direction: 1, Expression: { Column: { Expression: { SourceRef: { Source: 'v' } }, Property: 'idcadastro' } } }
+                ]
+              },
+              Binding: {
+                Primary: {
+                  Groupings: [{ Projections: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] }]
                 },
+                DataReduction: {
+                  DataVolume: 3,
+                  Primary: { Window: { Count: 500 } }
+                },
+                SuppressedJoinPredicates: [19, 20, 21],
+                Version: 1
+              },
                 ExecutionMetricsKind: 1
               }
             }
-          }
           ]
         },
         QueryId: crypto.randomUUID(),
@@ -755,8 +758,11 @@ async function buscarClientesBI({ filtroStatus = 'todos', agenteNome = '' } = {}
       Origin: 'https://app.powerbi.com',
       Referer: 'https://app.powerbi.com/'
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(25000)
   });
+
+  console.log(`[POWERBI] QES respondeu HTTP ${res.status} (filtro=${filtroStatus}, agente="${agenteNome}")`);
 
   if ((res.status === 401 || res.status === 403) && retry && pbiState.refreshToken) {
     await refreshAccessToken();
