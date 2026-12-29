@@ -253,6 +253,9 @@ app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
 
   const filtro = req.body.filtro || 'todos';
   const lote = Math.max(0, parseInt(req.body.lote || 0, 10) || 0);
+  const agenteNome = req.body.apenasMeus
+    ? req.agent.nome
+    : String(req.body.agenteNome || '').trim();
   const bodyFiltros = { ...req.body };
   const agentSession = { ...req.agent };
 
@@ -275,7 +278,7 @@ app.post('/api/powerbi/sync', requireAuth, async (req, res) => {
 
   (async () => {
     try {
-      const rawRows = await powerbi.buscarClientesBI({ filtroStatus: filtro });
+      const rawRows = await powerbi.buscarClientesBI({ filtroStatus: filtro, agenteNome });
       let filtradas = aplicarFiltrosPlanilha(rawRows, bodyFiltros);
       if (lote > 0) filtradas = filtradas.slice(0, lote);
 
@@ -430,6 +433,17 @@ app.get('/api/estado', requireAuth, async (req, res) => {
 app.post('/api/limpar', requireAuth, async (req, res) => {
   await db.saveQueue(req.agent.email, []);
   res.json({ ok: true });
+});
+
+app.post('/api/fila/remover', requireAuth, async (req, res) => {
+  const ids = new Set((req.body?.ids || []).map((x) => Number(x)));
+  if (!ids.size) return res.json({ ok: true, removidos: 0 });
+
+  const atual = await db.getQueue(req.agent.email);
+  const nova = atual.filter((c) => !ids.has(Number(c.id)));
+  await db.saveQueue(req.agent.email, nova);
+
+  res.json({ ok: true, removidos: atual.length - nova.length, contatos: nova });
 });
 
 app.get('/healthz', (req, res) => {

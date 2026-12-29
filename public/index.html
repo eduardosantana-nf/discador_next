@@ -106,6 +106,10 @@
                 <option value="cancelado">Cancelados mês</option>
                 <option value="cancelamento_estimado">Cancelamento estimado</option>
               </select>
+              <div class="field" style="flex-direction:row; align-items:center; gap:8px; margin-bottom:12px;">
+                <input type="checkbox" id="biApenasMeus" style="width:auto; accent-color:#8B5CF6;" />
+                <label for="biApenasMeus" style="margin:0; cursor:pointer;">Apenas meus clientes (CSM Retenção)</label>
+              </div>
             </div>
             <div class="control-buttons">
               <div class="field">
@@ -190,6 +194,9 @@
           <div class="subtabs-actions">
             <input type="text" id="quickFilter" class="toolbar-input" placeholder="Filtrar nome ou telefone..." />
             <button type="button" id="btnLimparFila" class="btn-ghost" onclick="limparFila()">Limpar fila</button>
+            <button type="button" id="btnRemoverSelecionados" class="btn-danger hidden" style="width:auto; padding:6px 12px; font-size:12px;" onclick="removerSelecionados()">
+              Remover selecionados (0)
+            </button>
           </div>
         </div>
 
@@ -197,6 +204,7 @@
           <table>
             <thead>
               <tr>
+                <th style="width:36px;"><input type="checkbox" id="checkTodos" title="Marcar/desmarcar todos" /></th>
                 <th>#</th>
                 <th>Nome</th>
                 <th>Telefone</th>
@@ -206,7 +214,7 @@
               </tr>
             </thead>
             <tbody id="tbodyContatos">
-              <tr><td colspan="5" class="empty">Nenhum contato carregado ainda. Envie uma planilha à esquerda para começar.</td></tr>
+              <tr><td colspan="7" class="empty">Nenhum contato carregado ainda. Envie uma planilha à esquerda para começar.</td></tr>
             </tbody>
           </table>
         </div>

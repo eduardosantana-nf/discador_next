@@ -175,13 +175,18 @@ function renderizar() {
 
   const tbody = $('tbodyContatos');
   if (!filtrados.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty">Nenhum contato encontrado nesta visualização.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">Nenhum contato encontrado nesta visualização.</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtrados.map((c) => {
     const idxGlobal = contatos.indexOf(c);
     const ativoClass = idxGlobal === indiceAtual ? 'ativo' : '';
+    const checked = selecionadosParaRemover.has(Number(c.id)) ? 'checked' : '';
+    const podeRemover = c.status === 'pendente' || c.status === 'ignorado';
+    const checkTd = podeRemover
+      ? `<input type="checkbox" ${checked} onchange="toggleSelecionado(${c.id}, this.checked)" />`
+      : '';
     const idAdm = String(
       c.idCadastro || (c.observacao || '').match(/\bID\s+(\d+)\b/i)?.[1] || ''
     ).trim();
@@ -191,6 +196,7 @@ function renderizar() {
 
     return `
       <tr class="${ativoClass}">
+        <td>${checkTd}</td>
         <td class="mono sub">${c.id}</td>
         <td><strong>${escapeHtml(c.nome)}</strong></td>
         <td class="mono">${escapeHtml(c.telefone)}</td>
@@ -621,6 +627,7 @@ $('btnPuxarBI')?.addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         filtro: $('biFiltro').value,
+        apenasMeus: Boolean($('biApenasMeus')?.checked),
         dataCancelamentoInicio: $('biDataInicio').value || '',
         dataCancelamentoFim: $('biDataFim').value || '',
         lote: $('biLote').value || 0
@@ -638,6 +645,9 @@ $('btnPuxarBI')?.addEventListener('click', async () => {
 });
 
 window.limparFila = async function () {
+  selecionadosParaRemover.clear();
+      atualizarBotaoRemover();
+      if ($('checkTodos')) $('checkTodos').checked = false;
   if (!contatos.length) return;
   if (rodando) {
     rodando = false;
@@ -670,3 +680,56 @@ $('btnCancelarBI')?.addEventListener('click', async () => {
     btn.textContent = 'Cancelar busca (manter os já puxados)';
   }
 });
+
+const selecionadosParaRemover = new Set();
+
+function atualizarBotaoRemover() {
+  const btn = $('btnRemoverSelecionados');
+  if (!btn) return;
+  const qtd = selecionadosParaRemover.size;
+  btn.classList.toggle('hidden', qtd === 0);
+  btn.textContent = `Remover selecionados (${qtd})`;
+}
+
+window.toggleSelecionado = function (id, checked) {
+  const numId = Number(id);
+  if (checked) selecionadosParaRemover.add(numId);
+  else selecionadosParaRemover.delete(numId);
+  atualizarBotaoRemover();
+};
+
+$('checkTodos')?.addEventListener('change', (e) => {
+  const marcar = e.target.checked;
+  selecionadosParaRemover.clear();
+  if (marcar) {
+    contatos.filter((c) => c.status === 'pendente').forEach((c) => selecionadosParaRemover.add(Number(c.id)));
+  }
+  renderizar();
+  atualizarBotaoRemover();
+});
+
+window.removerSelecionados = async function () {
+  if (!selecionadosParaRemover.size) return;
+  const ids = Array.from(selecionadosParaRemover);
+
+  try {
+    const res = await fetch('/api/fila/remover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.erro || 'Erro ao remover contatos.');
+
+    contatos = data.contatos || contatos.filter((c) => !ids.includes(Number(c.id)));
+    selecionadosParaRemover.clear();
+    if ($('checkTodos')) $('checkTodos').checked = false;
+    indiceAtual = -1;
+    atualizarBotaoRemover();
+    setLog(`${data.removidos} contato(s) removido(s) da fila.`);
+    showToast(`${data.removidos} contato(s) removido(s)!`, 'info');
+    renderizar();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+};

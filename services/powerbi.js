@@ -114,6 +114,37 @@ async function executarMedidaDesempenho(token, mwcToken, reportId, entity, prope
       }]
     : [];
 
+const whereClauses = [
+    {
+      Condition: {
+        In: {
+          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'etapas' } }],
+          Values: etapasSelecionadas.map((v) => [{ Literal: { Value: v } }])
+        }
+      }
+    },
+    {
+      Condition: {
+        In: {
+          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'squads' } }],
+          Values: [[{ Literal: { Value: "'Retenção'" } }]]
+        }
+      }
+    }
+  ];
+
+  const nomeLimpo = String(agenteNome || '').trim().replace(/'/g, "''");
+  if (nomeLimpo) {
+    whereClauses.push({
+      Condition: {
+        In: {
+          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'v' } }, Property: 'csm_retencao' } }],
+          Values: [[{ Literal: { Value: `'${nomeLimpo}'` } }]]
+        }
+      }
+    });
+  }
+
   const payload = {
     version: '1.0.0',
     queries: [
@@ -147,12 +178,12 @@ async function executarMedidaDesempenho(token, mwcToken, reportId, entity, prope
                         }
                       }
                     }
-                  ]
-                },
-                Binding: {
-                  Primary: { Groupings: [{ Projections: [0] }] },
-                  DataReduction: { DataVolume: 3, Primary: { Top: {} } },
-                  Version: 1
+                  ],
+                  Binding: {
+                    Primary: { Groupings: [{ Projections: [0] }] },
+                    DataReduction: { DataVolume: 3, Primary: { Top: {} } },
+                    Version: 1
+                  }
                 }
               }
             }
@@ -615,7 +646,7 @@ function decodificarDsrParaLinhas(queryResponse, filtroStatus = 'todos') {
   return linhas;
 }
 
-async function buscarClientesBI({ filtroStatus = 'todos' } = {}, retry = true) {
+async function buscarClientesBI({ filtroStatus = 'todos', agenteNome = '' } = {}, retry = true) {
   const token = await getValidToken();
   const reportId = PBI_CONFIG.reportId;
   const datasetId = PBI_CONFIG.datasetId;
@@ -675,28 +706,7 @@ async function buscarClientesBI({ filtroStatus = 'todos' } = {}, retry = true) {
                     { Measure: { Expression: { SourceRef: { Source: 'h' } }, Property: 'COR_DIAS_DTFATURA' }, Name: 'HISTORICO.COR_DIAS_DTFATURA' },
                     { Measure: { Expression: { SourceRef: { Source: 'o1' } }, Property: 'DICT RETENCAO PZ' }, Name: 'OPERACAO_APOIO.DICT RETENCAO PZ' }
                   ],
-                  Where: [
-                    {
-                      Condition: {
-                        In: {
-                          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'etapas' } }],
-                          Values: etapasSelecionadas.map(v => [{ Literal: { Value: v } }])
-                        }
-                      }
-                    },
-                    {
-                      Condition: {
-                        In: {
-                          Expressions: [{ Column: { Expression: { SourceRef: { Source: 'e' } }, Property: 'squads' } }],
-                          Values: [[{ Literal: { Value: "'Retenção'" } }]]
-                        }
-                      }
-                    }
-                  ],
-                  OrderBy: [
-                    { Direction: 1, Expression: { Column: { Expression: { SourceRef: { Source: 'v' } }, Property: 'idcadastro' } } }
-                  ]
-                },
+                Where: whereClauses,
                 Binding: {
                   Primary: {
                     Groupings: [{ Projections: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] }]
@@ -749,7 +759,7 @@ async function buscarClientesBI({ filtroStatus = 'todos' } = {}, retry = true) {
 
   if ((res.status === 401 || res.status === 403) && retry && pbiState.refreshToken) {
     await refreshAccessToken();
-    return buscarClientesBI({ filtroStatus }, false);
+    return buscarClientesBI({ filtroStatus, agenteNome }, false);
   }
 
   const data = await res.json().catch(() => ({}));
@@ -758,6 +768,7 @@ async function buscarClientesBI({ filtroStatus = 'todos' } = {}, retry = true) {
   }
 
   return decodificarDsrParaLinhas(data, filtroStatus);
+  
 }
 
 function temBit(mask, bitIndex) {
