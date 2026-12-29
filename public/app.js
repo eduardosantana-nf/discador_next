@@ -19,6 +19,7 @@ function desligarChamadaSonax() {
 
 // Só disca o próximo depois que a chamada atual terminou de verdade
 function desligarEDiscarProximo() {
+  pararSomChamando();
   cancelarTimer();
   ultimoCancelamentoMs = 0;
   escutaAtual?.parar();
@@ -51,6 +52,85 @@ function desligarEDiscarProximo() {
 function definirAudioWebphone(mutado) {
   document.querySelectorAll('audio, video').forEach((el) => {
     el.muted = mutado;
+  });
+}
+
+/* ==================== EFEITOS SONOROS (CHAMANDO & ATENDIDO) ==================== */
+
+let audioCtxFx = null;
+let ringTimer = null;
+
+function getAudioCtxFx() {
+  if (!audioCtxFx) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) audioCtxFx = new AudioCtx();
+  }
+  if (audioCtxFx?.state === 'suspended') {
+    audioCtxFx.resume().catch(() => {});
+  }
+  return audioCtxFx;
+}
+
+function tocarTomChamando() {
+  const ctx = getAudioCtxFx();
+  if (!ctx) return;
+
+  const agora = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  // Tom padrão de chamada telefônica (425 Hz, padrão Brasil)
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(425, agora);
+
+  gain.gain.setValueAtTime(0.001, agora);
+  gain.gain.exponentialRampToValueAtTime(0.04, agora + 0.04);
+  gain.gain.setValueAtTime(0.04, agora + 0.9);
+  gain.gain.exponentialRampToValueAtTime(0.001, agora + 1.0);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(agora);
+  osc.stop(agora + 1.02);
+}
+
+function iniciarSomChamando() {
+  pararSomChamando();
+  tocarTomChamando();
+  ringTimer = setInterval(tocarTomChamando, 4000); // 1s tocando, 3s silêncio
+}
+
+function pararSomChamando() {
+  if (ringTimer) {
+    clearInterval(ringTimer);
+    ringTimer = null;
+  }
+}
+
+function tocarSomAtendido() {
+  const ctx = getAudioCtxFx();
+  if (!ctx) return;
+
+  const agora = ctx.currentTime;
+  // Bip duplo ascendente curto e agradável
+  [
+    { freq: 587.33, inicio: 0, dur: 0.09 },     // D5
+    { freq: 880.00, inicio: 0.11, dur: 0.14 }   // A5
+  ].forEach(({ freq, inicio, dur }) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, agora + inicio);
+
+    gain.gain.setValueAtTime(0.001, agora + inicio);
+    gain.gain.exponentialRampToValueAtTime(0.08, agora + inicio + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, agora + inicio + dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(agora + inicio);
+    osc.stop(agora + inicio + dur + 0.02);
   });
 }
 
@@ -100,6 +180,7 @@ let escutaAtual = null;
 
 // Resultado do amd.js para a chamada atual
 function decidirAtendimento(contato, { resultado, motivo }) {
+  pararSomChamando();
   // Operador marcou atendido, pulou ou a fila já seguiu
   if (contatos[indiceAtual] !== contato || contato.status !== 'discando') return;
 
@@ -228,6 +309,7 @@ function discarProximo() {
   renderizar();
 
   definirAudioWebphone(true);
+  iniciarSomChamando();
 
   // Marca de chamada ativa que sobra no widget se a página recarregar no meio da ligação e trava a discagem
   if (!window.activeCall) localStorage.removeItem('webphone-incall');
@@ -249,6 +331,7 @@ window.iniciarFila = function () {
 };
 
 window.pausarFila = function () {
+  pararSomChamando();
   rodando = false;
   cancelarTimer();
   setLog('Fila pausada.');
@@ -257,6 +340,7 @@ window.pausarFila = function () {
 
 window.pularProximo = function () {
   if (!contatos.length) return;
+  pararSomChamando();
   cancelarTimer();
   const atual = contatos[indiceAtual];
   if (atual && (atual.status === 'discando' || atual.status === 'atendido')) {
@@ -279,6 +363,8 @@ window.marcarAtendido = function (automatico = false) {
   escutaAtual?.parar();
   rodando = false;
   definirAudioWebphone(false);
+  pararSomChamando();
+  tocarSomAtendido();
   const contato = contatos[indiceAtual];
   contato.status = 'atendido';
   contato.detalhe = automatico ? 'Atendido (detectado automaticamente)' : 'Atendido (manual)';
@@ -671,6 +757,7 @@ $('btnPuxarBI')?.addEventListener('click', async () => {
 });
 
 window.limparFila = async function () {
+  pararSomChamando();
   selecionadosParaRemover.clear();
       atualizarBotaoRemover();
       if ($('checkTodos')) $('checkTodos').checked = false;
